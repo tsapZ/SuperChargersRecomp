@@ -210,7 +210,7 @@ class SuperchargersrecompApp : public rex::ReXApp {
     // A real crash logs where in the game it happened (guest call chain and registers).
     skylanders::dev::InstallCrashReport(runtime()->memory());
     // And where the player was (the level and position), in the log and with a problem note.
-    superchargersrecomp::InstallWhere();
+    superchargersrecomp::InstallWhere(user_data_root());
     // Pictures for the portal menu from the game's own files: the collection icons of every
     // Skylander, vehicle, trap and item, each figure's own variant where the game has one.
     superchargersrecomp::InstallToyImages(game_data_root_);
