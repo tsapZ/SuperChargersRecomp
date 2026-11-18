@@ -95,18 +95,21 @@ std::vector<std::filesystem::path> SlotFiles() {
 // counts as found (the owner on #27). The purchase goes through the collectible trackers' collect
 // (sub_829CBCC0, the script native collect_Internal's), and Soul Gem k of the game's SoulGems tracker list
 // (permanent.pak, LooseData\CollectibleTrackers.igz) is bit 372 + k of the options file's first tracker mask
-// (portal/vv_save.h ReadVvTrackerBits). Found with the developer kit's collect on a copy of the owner's save
-// (place 81 set bit 453) and checked on the owner's own options file (place 83 collected = bit 455); the slot
-// saves have no tracker masks. Places 81-100 are this game's 20 Skylanders with a Soul Gem; the tracker data
-// names their Soul Gem movies in the same order (internal names: 82 Nitro is Spitfire, 83 Airlock Dive-Clops,
-// 94 InkWell Splat, 95 Koala Smash Hit, 99 Peacock Stormblade, 100 SoulJam Fiesta), kept here as the movie
-// names so the run names them as the movies do. The list's other places (the older games') are left out.
+// (portal/vv_save.h ReadVvTrackerBits; in the options file its object is CCollectibleTrackerSystemGlobalSaveData).
+// Found with the developer kit's collect on copies of the owner's save: place 81 set bit 453, place 99 bit 469;
+// the owner's own options file has place 83 = bit 455. Places 81-100 are this game's 20 Skylanders with a Soul
+// Gem, but Bowser's and Donkey Kong's (84, 86: Nintendo-only figures, another flag in the collectible's +28) get
+// no bit, so the other 18 are bits 453-470 in the list's order. The tracker data names their Soul Gem movies in
+// that order (internal names: 82 Nitro is Spitfire, 83 Airlock Dive-Clops, 94 InkWell Splat, 95 Koala Smash
+// Hit, 99 Peacock Stormblade, 100 SoulJam Fiesta), kept here as the movie names so the run names them as the
+// movies do. The slot saves have no tracker masks; the list's other places (the older games') are left out.
 // Reads only.
-constexpr uint32_t kGemFirstBit = 372 + 81;
+constexpr std::string_view kGemTracker = "CCollectibleTrackerSystemGlobalSaveData";
+constexpr uint32_t kGemFirstBit = 453;
 const std::vector<std::string_view> kGemMovies = {
-    "TriggerHappy", "Spitfire",   "DiveClops",  "Bowser",      "NightFall", "DonkeyKong", "Eruptor",
-    "GillGrunt",    "JetVac",     "PopFizz",    "RollerBrawl", "StealthElf", "TerraFin",  "Splat",
-    "SmashHit",     "Thrillipede", "HighVolt",  "AstroBlast",  "StormBlade", "Fiesta",
+    "TriggerHappy", "Spitfire", "DiveClops", "NightFall",  "Eruptor",  "GillGrunt", "JetVac",
+    "PopFizz",      "RollerBrawl", "StealthElf", "TerraFin", "Splat",   "SmashHit",  "Thrillipede",
+    "HighVolt",     "AstroBlast", "StormBlade", "Fiesta",
 };
 
 // The story levels finished between two versions of a slot save, told to the run, and the Soul Gems found
@@ -121,7 +124,7 @@ std::vector<std::string> SaveFinds(std::span<const uint8_t> before, std::span<co
   }
   std::vector<std::string> gems;
   for (const uint32_t place :
-       skylanders::portal::VvTrackerBitsNew(before, after, kGemFirstBit, uint32_t(kGemMovies.size()))) {
+       skylanders::portal::VvTrackerBitsNew(before, after, kGemFirstBit, uint32_t(kGemMovies.size()), kGemTracker)) {
     std::string name = SoulGemOf("SG_" + std::string(kGemMovies[place]) + ".bk2");
     REXLOG_INFO("Soul Gem found (the save): {}", name);
     gems.push_back(std::move(name));
