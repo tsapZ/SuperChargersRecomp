@@ -75,7 +75,8 @@ const std::vector<std::string> kAlsoLevels = {"final1"};
 
 std::filesystem::path g_user_data;  // set before the game runs
 
-// The slot saves: <user data>\<profile>\4156091F\00000001\<slot>\<slot>.xsg (not the options file).
+// The saves the run reads: the slot saves <user data>\<profile>\4156091F\00000001\<slot>\<slot>.xsg for the
+// levels, and the options file (SUPERCHARGERS_OPTIONS) for the Soul Gems.
 std::vector<std::filesystem::path> SlotFiles() {
   std::vector<std::filesystem::path> out;
   std::error_code ec;
@@ -83,7 +84,6 @@ std::vector<std::filesystem::path> SlotFiles() {
     std::error_code ec2;
     for (const auto& slot : std::filesystem::directory_iterator(profile.path() / "4156091F" / "00000001", ec2)) {
       const std::string name = slot.path().filename().string();
-      if (name.find("OPTIONS") != std::string::npos) continue;
       const auto file = slot.path() / (name + ".xsg");
       if (std::filesystem::is_regular_file(file, ec2)) out.push_back(file);
     }
@@ -91,8 +91,27 @@ std::vector<std::filesystem::path> SlotFiles() {
   return out;
 }
 
-// The story levels finished between two versions of a slot save, told to the run. No Soul Gems from the
-// save yet (the run gets them from the Soul Gem movies).
+// Soul Gems from the options save (2026-11-18): this game sells them in the Academy's shop, and a bought one
+// counts as found (the owner on #27). The purchase goes through the collectible trackers' collect
+// (sub_829CBCC0, the script native collect_Internal's), and Soul Gem k of the game's SoulGems tracker list
+// (permanent.pak, LooseData\CollectibleTrackers.igz) is bit 372 + k of the options file's first tracker mask
+// (portal/vv_save.h ReadVvTrackerBits). Found with the developer kit's collect on a copy of the owner's save
+// (place 81 set bit 453) and checked on the owner's own options file (place 83 collected = bit 455); the slot
+// saves have no tracker masks. Places 81-100 are this game's 20 Skylanders with a Soul Gem; the tracker data
+// names their Soul Gem movies in the same order (internal names: 82 Nitro is Spitfire, 83 Airlock Dive-Clops,
+// 94 InkWell Splat, 95 Koala Smash Hit, 99 Peacock Stormblade, 100 SoulJam Fiesta), kept here as the movie
+// names so the run names them as the movies do. The list's other places (the older games') are left out.
+// Reads only.
+constexpr uint32_t kGemFirstBit = 372 + 81;
+const std::vector<std::string_view> kGemMovies = {
+    "TriggerHappy", "Spitfire",   "DiveClops",  "Bowser",      "NightFall", "DonkeyKong", "Eruptor",
+    "GillGrunt",    "JetVac",     "PopFizz",    "RollerBrawl", "StealthElf", "TerraFin",  "Splat",
+    "SmashHit",     "Thrillipede", "HighVolt",  "AstroBlast",  "StormBlade", "Fiesta",
+};
+
+// The story levels finished between two versions of a slot save, told to the run, and the Soul Gems found
+// between two versions of the options file (the run's names, as the Soul Gem movies give them). Each reader
+// finds nothing in the other file.
 std::vector<std::string> SaveFinds(std::span<const uint8_t> before, std::span<const uint8_t> after) {
   for (const std::string& zone : skylanders::portal::VvZonesFinished(before, after, kFinishedField)) {
     const bool story = std::find(kStoryLevels.begin(), kStoryLevels.end(), zone) != kStoryLevels.end() ||
@@ -100,7 +119,14 @@ std::vector<std::string> SaveFinds(std::span<const uint8_t> before, std::span<co
     REXLOG_INFO("Level finished (the save): {}{}", zone, story ? "" : " (not a story level)");
     if (story) skylanders::LevelFinished(zone);
   }
-  return {};
+  std::vector<std::string> gems;
+  for (const uint32_t place :
+       skylanders::portal::VvTrackerBitsNew(before, after, kGemFirstBit, uint32_t(kGemMovies.size()))) {
+    std::string name = SoulGemOf("SG_" + std::string(kGemMovies[place]) + ".bk2");
+    REXLOG_INFO("Soul Gem found (the save): {}", name);
+    gems.push_back(std::move(name));
+  }
+  return gems;
 }
 
 }  // namespace
