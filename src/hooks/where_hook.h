@@ -3,13 +3,16 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 
 #include <rex/ppc/context.h>
 
 namespace superchargersrecomp {
 
 // Names the level after the level archive the game opened last (skylanders-portal dev/where.h).
-void InstallWhere();
+// Also watches the slot saves under `user_data_root` for story levels finished the first time (the
+// Soul Gem run, Core of Light #71).
+void InstallWhere(const std::filesystem::path& user_data_root);
 
 }  // namespace superchargersrecomp
 
