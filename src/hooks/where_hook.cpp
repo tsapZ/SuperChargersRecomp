@@ -77,15 +77,20 @@ std::filesystem::path g_user_data;  // set before the game runs
 
 // The saves the run reads: the slot saves <user data>\<profile>\4156091F\00000001\<slot>\<slot>.xsg for the
 // levels, and the options file (SUPERCHARGERS_OPTIONS) for the Soul Gems.
+// Runs on the lib's watcher thread: nothing here may throw (a range-for's ++ on a directory_iterator does when the
+// walk fails), so increment(ec).
 std::vector<std::filesystem::path> SlotFiles() {
   std::vector<std::filesystem::path> out;
   std::error_code ec;
-  for (const auto& profile : std::filesystem::directory_iterator(g_user_data, ec)) {
+  for (std::filesystem::directory_iterator profile(g_user_data, ec), end; !ec && profile != end;
+       profile.increment(ec)) {
     std::error_code ec2;
-    for (const auto& slot : std::filesystem::directory_iterator(profile.path() / "4156091F" / "00000001", ec2)) {
-      const std::string name = slot.path().filename().string();
-      const auto file = slot.path() / (name + ".xsg");
-      if (std::filesystem::is_regular_file(file, ec2)) out.push_back(file);
+    for (std::filesystem::directory_iterator slot(profile->path() / "4156091F" / "00000001", ec2), send;
+         !ec2 && slot != send; slot.increment(ec2)) {
+      const std::string name = slot->path().filename().string();
+      const auto file = slot->path() / (name + ".xsg");
+      std::error_code ec3;
+      if (std::filesystem::is_regular_file(file, ec3)) out.push_back(file);
     }
   }
   return out;
