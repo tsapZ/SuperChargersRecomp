@@ -565,6 +565,8 @@ SettingsPage ExtrasPage() {
   SettingsPage page{"Extras", "Extras", {}};
   // The owner's wish (2026-11-03): every cheat below can be hidden (and is switched off then).
   page.settings.push_back(skylanders::ShowCheatsSetting());
+  // Off: achievements unlock with cheats on too (on by default; Core of Light Discussion #79).
+  page.settings.push_back(skylanders::CheatsPauseAchievementsSetting());
   // As in Spyro's Adventure, Giants and Trap Team, same setting name: src/hooks/god_mode_hook.cpp
   // turns on the game's own god mode, which spares only the players' Skylanders.
   page.settings.push_back(skylanders::CheatSetting(
