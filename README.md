@@ -117,11 +117,11 @@ runs all 14 story levels load without a crash. The driving levels haven't been p
 nobody has played the whole game to the end. If something breaks, please [tell
 me](https://github.com/tsapZ/SuperChargersRecomp/issues/new/choose).
 
-**What's tested** (as of 2026-11-12):
+**What's tested** (as of 2026-12-02):
 
 | | |
 |---|---|
-| Every story level loads | all 14, by script |
+| Every story level loads | all 14, by script, last on 2026-12-01 |
 | Played by hand | the first level and the ship; the driving levels not much yet |
 | Real USB portal | not confirmed yet: tell me if yours works |
 | Two players | not tried yet |
