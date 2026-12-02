@@ -127,6 +127,8 @@ me](https://github.com/tsapZ/SuperChargersRecomp/issues/new/choose).
 | Two players | not tried yet |
 | Graphics | D3D12 and Vulkan, by script |
 
+**Played further than that?** Your save helps: my test runs start from real saves, and a late one lets me test the later chapters. [How to share it](https://github.com/tsapZ/SkylandersCoreOfLight/discussions/179).
+
 What's being worked on, for all six games and the launcher: the [roadmap
 board](https://github.com/users/tsapZ/projects/1), and [docs/roadmap.md](docs/roadmap.md) for this
 game. Questions and ideas: [Discussions](https://github.com/tsapZ/SkylandersCoreOfLight/discussions). Known bugs and the details:
