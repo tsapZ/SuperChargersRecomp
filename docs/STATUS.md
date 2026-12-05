@@ -773,3 +773,7 @@ above and docs/roadmap.md.
 ## 2026-12-04: shared libraries
 
 - All six: less CPU use (a waiting game thread naps instead of spinning; PR #4's GPU thread changes).
+
+## 2026-12-05: shared libraries
+
+- Full gold for never-played figures (all six). SSA: player 3 plays and saves his own figure, with a HUD panel. TT: the Wii U trap light goes out with the voice. IM: Golden Arcade's duck game at 30 FPS.
