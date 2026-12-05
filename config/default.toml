@@ -202,6 +202,18 @@ address = 0x82F94A78
 name = "StuckFallingRespawnHook"
 registers = ["f1", "f31"]
 
+# A full memory pool (Core of Light #187, 2026-12-05): the game's allocator sub_8245F4D0(pool, size, alignment) jumps to
+# 0x8245F6FC when the pool's own alloc (vtable +140) gave 0; with the pool's byte +42 set and a handler at [0x837DF7EC]
+# it then calls that handler (sub_828BFDA0, the console's green out-of-memory screen; the game crashed in it here).
+# r31 is the pool, r29 the size asked (mr r29,r4 at the start; stored into the handler's record at +200).
+# src/hooks/out_of_memory_hook.cpp logs the pool's name and numbers (+0x4C name, +0x14 size, +0x38 in use, +0x54 limit)
+# once per pool: an error when the handler runs next, a warning when it doesn't. Found from a player's crash logs and a
+# live pointer chase in a kit run. Safe: it only reads, and the game goes on as before.
+[[midasm_hook]]
+address = 0x8245F6FC
+name = "OutOfMemoryHook"
+registers = ["r29", "r31"]
+
 # No health loss (src/hooks/god_mode_hook.cpp): sub_829E7300 is the game's damage check. 0x829E733C is its
 # compare of the GodMode debug byte (0x8376C5FB, read by the lbz right before) with 0; the hook reports
 # it as set while cheat_no_health_loss is on (off by default), so the game's own god mode spares the

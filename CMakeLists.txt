@@ -73,6 +73,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/scene_size_hook.cpp
     src/hooks/skip_talks_hook.cpp
     src/hooks/stuck_falling_hook.cpp
+    src/hooks/out_of_memory_hook.cpp
     src/hooks/ultrawide_hook.cpp
     src/hooks/where_hook.cpp
     src/hooks/slot_size_hook.cpp
