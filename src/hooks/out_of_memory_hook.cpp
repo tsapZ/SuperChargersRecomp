@@ -7,9 +7,11 @@
 // nothing in the log that said why: Donkey Kong, Bowser and Barrel Blaster at once fill the VRAM
 // pool (252 MB, already about 200 MB in use in the town with one Skylander and one vehicle).
 //
-// At 0x8245F6FC, the start of that failure path (r31 the pool, r29 the size asked), and at the same
-// path in the game's four other allocators (config/default.toml), this logs the pool's name and
-// numbers once per pool: an error when the game's handler runs next, a warning
+// At 0x8245F6FC, the start of that failure path (r31 the pool, r29 the size asked), at the same path
+// in sub_8245ECE0 / sub_8245F838 / sub_8245FA90, and in the realloc sub_8245FD00 right after its
+// pool alloc when that gave 0 (OutOfMemoryOnNullHook; its failure path is also taken without an
+// alloc; its size is the new block's whole size) (config/default.toml), this logs the pool's name
+// and numbers once per pool: an error when the game's handler runs next, a warning
 // when it doesn't (the caller gets no memory and may crash later). Only reads guest memory; the
 // game goes on as before. No message box: it would block this guest thread while the allocator
 // holds the pool's lock, hang scripted runs, and can't be closed from a controller (code review
@@ -79,8 +81,8 @@ void OutOfMemoryHook(PPCRegister& size, PPCRegister& pool) {
   const uint32_t pool_size = LoadWord(p + 0x14), used = LoadWord(p + 0x38), limit = LoadWord(p + 0x54);
   if (handler) {
     REXLOG_ERROR(
-        "Out of memory: the game's {} pool is full ({:.1f} MB in use, size {:.1f} MB, limit {:.1f} MB; {:.2f} MB more "
-        "asked). The game's out-of-memory handler runs next; the game may stop or crash (Core of Light #187).",
+        "Out of memory: the game's {} pool is full ({:.1f} MB in use, size {:.1f} MB, limit {:.1f} MB; a block of "
+        "{:.2f} MB asked). The game's out-of-memory handler runs next; the game may stop or crash (Core of Light #187).",
         name, Megabytes(used), Megabytes(pool_size), Megabytes(limit), Megabytes(size.u32));
   } else {
     REXLOG_WARN(
@@ -88,4 +90,10 @@ void OutOfMemoryHook(PPCRegister& size, PPCRegister& pool) {
         "gets no memory (Core of Light #187).",
         name, Megabytes(size.u32), Megabytes(used), Megabytes(pool_size));
   }
+}
+
+// sub_8245FD00 (the realloc): after its pool alloc, every call passes here; only a 0 result is a full pool.
+void OutOfMemoryOnNullHook(PPCRegister& result, PPCRegister& size, PPCRegister& pool) {
+  if (result.u32 != 0) return;
+  OutOfMemoryHook(size, pool);
 }
