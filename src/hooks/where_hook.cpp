@@ -179,8 +179,10 @@ REX_HOOK_RAW(sub_82F949B8) {
   const uint32_t component = ctx.r3.u32;
   const uint32_t entity = GuestPointer(component) ? Load32(base, component + 16) : 0;
   if (GuestPointer(entity)) {
-    skylanders::dev::ReportPlayerFrame(component, LoadFloat(base, entity + 16), LoadFloat(base, entity + 20),
-                                       LoadFloat(base, entity + 24), Load32(base, entity + 8) != 0);
+    const float x = LoadFloat(base, entity + 16), y = LoadFloat(base, entity + 20);
+    skylanders::dev::ReportPlayerFrame(component, x, y, LoadFloat(base, entity + 24), Load32(base, entity + 8) != 0);
+    // A part of a level that needs the console's 30 FPS (frame_rate_hook.cpp, Core of Light #192).
+    superchargersrecomp::NoteFrameRateSection(component, x, y);
   }
 #if defined(SKYLANDERS_DEVKIT)
   // The developer kit (a private test build only) does its per-player work here as well.
