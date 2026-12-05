@@ -7,8 +7,9 @@
 // nothing in the log that said why: Donkey Kong, Bowser and Barrel Blaster at once fill the VRAM
 // pool (252 MB, already about 200 MB in use in the town with one Skylander and one vehicle).
 //
-// At 0x8245F6FC, the start of that failure path (r31 the pool, r29 the size asked), this logs the
-// pool's name and numbers once per pool: an error when the game's handler runs next, a warning
+// At 0x8245F6FC, the start of that failure path (r31 the pool, r29 the size asked), and at the same
+// path in the game's four other allocators (config/default.toml), this logs the pool's name and
+// numbers once per pool: an error when the game's handler runs next, a warning
 // when it doesn't (the caller gets no memory and may crash later). Only reads guest memory; the
 // game goes on as before. No message box: it would block this guest thread while the allocator
 // holds the pool's lock, hang scripted runs, and can't be closed from a controller (code review

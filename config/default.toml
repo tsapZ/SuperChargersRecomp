@@ -214,6 +214,32 @@ address = 0x8245F6FC
 name = "OutOfMemoryHook"
 registers = ["r29", "r31"]
 
+# The same failure path in the game's four other allocators (found 2026-12-05 by their shape: "lbz r11,42(r31)", the
+# handler pointer [0x837DF7EC] read, the record filled with -1, bctrl; debug kit gen_seq.py): each address is that
+# path's first instruction, r31 the pool (mr r31,r3 at the start, not written again), and the size the one the
+# handler's record gets. sub_8245ECE0, sub_8245F838 and sub_8245FA90 keep it in r29 (mr r29,r4 at the start, its only
+# write); sub_8245FD00, which takes more arguments, in r24 (mr r24,r5, its only write; stored in the record's size word
+# like r29 in the others). Same hook, same safety: it only reads.
+[[midasm_hook]]
+address = 0x8245EF0C
+name = "OutOfMemoryHook"
+registers = ["r29", "r31"]
+
+[[midasm_hook]]
+address = 0x8245FA18
+name = "OutOfMemoryHook"
+registers = ["r29", "r31"]
+
+[[midasm_hook]]
+address = 0x8245FC70
+name = "OutOfMemoryHook"
+registers = ["r29", "r31"]
+
+[[midasm_hook]]
+address = 0x8246010C
+name = "OutOfMemoryHook"
+registers = ["r24", "r31"]
+
 # No health loss (src/hooks/god_mode_hook.cpp): sub_829E7300 is the game's damage check. 0x829E733C is its
 # compare of the GodMode debug byte (0x8376C5FB, read by the lbz right before) with 0; the hook reports
 # it as set while cheat_no_health_loss is on (off by default), so the game's own god mode spares the
