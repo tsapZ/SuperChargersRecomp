@@ -17,8 +17,9 @@
 //   "CSkillUpgrade::_skillName", "CUpgrade::_upgradeDescription", the paths'
 //   "igNamedObject::_name" and "CSkillsUpgradePath::_description"; the German text on the German
 //   disc). The German menu takes the _de file (the En/De disc), else _es; the English menu the
-//   _en file, and where the disc has none (the Es/It disc) names the upgrades after their objects
-//   ("..._0_PenguinDrill" -> "Penguin Drill").
+//   _en file. Where the disc has none of the menu's language, the file a language import put it into
+//   (its note, ImportedTextSuffix); else German reads _es and English names the upgrades after their
+//   objects ("..._0_PenguinDrill" -> "Penguin Drill").
 // - Which bit of the figure's upgrade flags an upgrade is, as in Swap Force: the basic upgrades
 //   from bit 2, then the two paths sharing the same bits (bit 1 says which path), the Soul Gem
 //   after them, the other path's upgrades from bit 11 and the last upgrade, the Wow Pow, bit 10.
@@ -39,8 +40,10 @@
 #include <algorithm>
 #include <cctype>
 #include <deque>
+#include <fstream>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -185,7 +188,23 @@ std::unordered_map<std::string, std::string> ReadTextures(const IgaArchive& arch
   return textures;
 }
 
-std::shared_ptr<const Character> ReadCharacter(const std::string& name, bool german) {
+// The file Core of Light's language import put the menu's language into, when the disc has none of its own: its
+// note (rom/archives/german_text_backup/language.txt) names the language on the first line and the disc language
+// whose files took it on the second ("en", "es"). Empty without such an import (CoL #201: an English import on the
+// Es/It disc went into the _es files, and the English menu still named the upgrades after their objects).
+std::string ImportedTextSuffix(bool german) {
+  std::ifstream in(g_rom / "archives" / "german_text_backup" / "language.txt");
+  std::string language, place;
+  if (!in || !std::getline(in, language) || !std::getline(in, place)) return {};
+  for (std::string* s : {&language, &place}) {
+    while (!s->empty() && (s->back() == '\r' || s->back() == ' ')) s->pop_back();
+  }
+  if (language != (german ? "de" : "en") || place.size() != 2) return {};
+  return "_CharacterData_" + place + ".lng";
+}
+
+std::shared_ptr<const Character> ReadCharacter(const std::string& name, bool german,
+                                               const std::string& imported_suffix) {
   auto pak = IgaArchive::Open(g_rom / "archives" / (name + ".pak"));
   if (!pak) return nullptr;
   auto igz = ReadFile(*pak, "/" + name + kCharacterSuffix);
@@ -193,15 +212,11 @@ std::shared_ptr<const Character> ReadCharacter(const std::string& name, bool ger
   const auto components = igz->Objects("CSkillsUpgradeComponentData");
   if (components.empty()) return nullptr;
   GameText text;
-  if (german) {
-    if (auto lng = ReadFile(*pak, "/" + name + kTextSuffix)) {
-      text = ReadText(*lng);
-    } else if (auto lng_es = ReadFile(*pak, "/" + name + kTextSuffixEs)) {
-      text = ReadText(*lng_es);
-    }
-  } else if (auto lng_en = ReadFile(*pak, "/" + name + kTextSuffixEn)) {
-    text = ReadText(*lng_en);
-  }
+  // The disc's own file in the menu's language, else the imported one, else (German) the _es one.
+  auto lng = ReadFile(*pak, "/" + name + (german ? kTextSuffix : kTextSuffixEn));
+  if (!lng && !imported_suffix.empty()) lng = ReadFile(*pak, "/" + name + imported_suffix);
+  if (!lng && german) lng = ReadFile(*pak, "/" + name + kTextSuffixEs);
+  if (lng) text = ReadText(*lng);
   const auto names = ObjectNames(*igz);
   const auto types = ObjectTypes(*igz);
   auto type_of = [&](size_t object) {
@@ -318,6 +333,7 @@ std::shared_ptr<const FigureImage> ReadPicture(const std::filesystem::path& arch
 // Reads what was asked for, one after the other, and ends when nothing is left.
 void Worker() {
   const bool german = skylanders::menu_draw::GermanText();
+  const std::string imported_suffix = ImportedTextSuffix(german);
   for (;;) {
     std::string item;
     std::filesystem::path archive;
@@ -344,7 +360,7 @@ void Worker() {
       }
     }
     if (!item.starts_with(kKeyPrefix)) {
-      auto character = ReadCharacter(item, german);
+      auto character = ReadCharacter(item, german, imported_suffix);
       REXLOG_INFO("Toy upgrades: {} {}", item, character ? "read" : "has none");
       std::lock_guard<std::mutex> lock(g_mutex);
       g_characters[item] = std::move(character);

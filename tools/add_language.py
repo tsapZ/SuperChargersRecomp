@@ -57,6 +57,7 @@ import zlib
 BLOCK = 0x8000
 STORED = 0xFFFFFFFF
 BACKUP_DIR = "german_text_backup"
+LANGUAGE_NOTE = "language.txt"  # in BACKUP_DIR: the imported language's code, then the slot's ("es")
 MOVIES_DIR = "movies"  # in BACKUP_DIR: this disc's movies that --movies replaced
 # The story movies' spoken tracks are Bink track ids 5 and 6, in the disc's language order (Spanish,
 # Italian here; English, German on the European English / German disc). This disc's game plays 5
@@ -624,6 +625,9 @@ def restore(archives_dir):
         for _, record_name in records:
             os.remove(os.path.join(backup_dir, record_name))
         restored += 1
+    note = os.path.join(backup_dir, LANGUAGE_NOTE)
+    if os.path.exists(note):
+        os.remove(note)
     os.rmdir(backup_dir)
     print("Restored %d archives to the disc's state." % restored)
 
@@ -744,6 +748,11 @@ def main():
             if k % 50 == 0 or k == len(names):
                 print("  %d / %d archives, %d text files %s" % (k, len(names), total, language))
         print("Done: %d text files in %d archives are %s now." % (total, done, language))
+        # The note Core of Light's import writes too: the language and the slot it went into. The portal menu
+        # reads the slot's upgrade text by it (src/game/toy_upgrades.cpp, CoL #201).
+        os.makedirs(backup_dir, exist_ok=True)
+        with open(os.path.join(backup_dir, LANGUAGE_NOTE), "w", encoding="ascii", newline="\n") as note:
+            note.write("%s\n%s\n" % (SOURCE["language"], SLOT["language"]))
         n = disc_german(archives_dir, backup_dir)
         if n:
             print("The licence agreement: %d file(s) pointed at the disc's own %s one." % (n, language))
