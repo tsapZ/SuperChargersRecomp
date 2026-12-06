@@ -591,6 +591,18 @@ def movies(archives_dir, source_dir, backup_dir):
     return changed, same
 
 
+def read_note(backup_dir):
+    """The language note's (language, slot), or None without one."""
+    try:
+        with open(os.path.join(backup_dir, LANGUAGE_NOTE), encoding="ascii") as f:
+            lines = [line.strip() for line in f.read().splitlines()]
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not lines or not lines[0]:
+        return None
+    return lines[0], lines[1] if len(lines) > 1 else ""
+
+
 def restore(archives_dir):
     backup_dir = os.path.join(archives_dir, BACKUP_DIR)
     if not os.path.isdir(backup_dir):
@@ -700,6 +712,13 @@ def main():
         print("%d %s voice archives." % (len(voices), slot()[3]))
     backup_dir = os.path.join(archives_dir, BACKUP_DIR)
     os.makedirs(backup_dir, exist_ok=True)
+    # Another language over an earlier import (its note) would leave the files mixed and the note wrong: restore
+    # first. Which text archives an earlier run did: without a note (an older version of this tool) their language
+    # is unknown, and no note is written for them.
+    earlier = read_note(backup_dir)
+    if earlier and earlier[0] != SOURCE["language"]:
+        sys.exit("This install holds an import of '%s' already: run with --restore first." % earlier[0])
+    text_done_before = sum(os.path.exists(os.path.join(backup_dir, n + ".json")) for n in names)
     # A second run (say with --voices after text only) leaves the archives that are done alone.
     done_before = sum(os.path.exists(os.path.join(backup_dir, n + ".json")) for n in names + voices)
     names = [n for n in names if not os.path.exists(os.path.join(backup_dir, n + ".json"))]
@@ -750,9 +769,12 @@ def main():
         print("Done: %d text files in %d archives are %s now." % (total, done, language))
         # The note Core of Light's import writes too: the language and the slot it went into. The portal menu
         # reads the slot's upgrade text by it (src/game/toy_upgrades.cpp, CoL #201).
-        os.makedirs(backup_dir, exist_ok=True)
-        with open(os.path.join(backup_dir, LANGUAGE_NOTE), "w", encoding="ascii", newline="\n") as note:
-            note.write("%s\n%s\n" % (SOURCE["language"], SLOT["language"]))
+        # Only when this run put the text in, or an earlier run of the same language noted it: a run that put none
+        # (all done before, or none of the archives on the other disc) leaves the language as it was (review).
+        if earlier or (total and not text_done_before):
+            os.makedirs(backup_dir, exist_ok=True)
+            with open(os.path.join(backup_dir, LANGUAGE_NOTE), "w", encoding="ascii", newline="\n") as note:
+                note.write("%s\n%s\n" % (SOURCE["language"], SLOT["language"]))
         n = disc_german(archives_dir, backup_dir)
         if n:
             print("The licence agreement: %d file(s) pointed at the disc's own %s one." % (n, language))

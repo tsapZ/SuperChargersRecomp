@@ -17,9 +17,10 @@
 //   "CSkillUpgrade::_skillName", "CUpgrade::_upgradeDescription", the paths'
 //   "igNamedObject::_name" and "CSkillsUpgradePath::_description"; the German text on the German
 //   disc). The German menu takes the _de file (the En/De disc), else _es; the English menu the
-//   _en file. Where the disc has none of the menu's language, the file a language import put it into
-//   (its note, ImportedTextSuffix); else German reads _es and English names the upgrades after their
-//   objects ("..._0_PenguinDrill" -> "Penguin Drill").
+//   _en file, unless a language import put another language into it (its note, ReadImportNote). Where the
+//   disc has none of the menu's language, the file a language import put it into; else German reads _es
+//   (whatever it holds: the disc's Spanish or an import's text, still with descriptions) and English
+//   names the upgrades after their objects ("..._0_PenguinDrill" -> "Penguin Drill").
 // - Which bit of the figure's upgrade flags an upgrade is, as in Swap Force: the basic upgrades
 //   from bit 2, then the two paths sharing the same bits (bit 1 says which path), the Soul Gem
 //   after them, the other path's upgrades from bit 11 and the last upgrade, the Wow Pow, bit 10.
@@ -188,23 +189,39 @@ std::unordered_map<std::string, std::string> ReadTextures(const IgaArchive& arch
   return textures;
 }
 
-// The file Core of Light's language import put the menu's language into, when the disc has none of its own: its
-// note (rom/archives/german_text_backup/language.txt) names the language on the first line and the disc language
-// whose files took it on the second ("en", "es"). Empty without such an import (CoL #201: an English import on the
-// Es/It disc went into the _es files, and the English menu still named the upgrades after their objects).
-std::string ImportedTextSuffix(bool german) {
-  std::ifstream in(g_rom / "archives" / "german_text_backup" / "language.txt");
-  std::string language, place;
-  if (!in || !std::getline(in, language) || !std::getline(in, place)) return {};
-  for (std::string* s : {&language, &place}) {
-    while (!s->empty() && (s->back() == '\r' || s->back() == ' ')) s->pop_back();
+// Whether Core of Light's import (or add_language.py) left a record beside its note: a note without one is left
+// over from a restore that stopped, and the slot holds the disc's own text again (review; Core of Light's
+// ImportedLanguage checks the same).
+bool ImportRecordThere(const std::filesystem::path& dir) {
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    if (it->path().extension() == ".json") return true;
   }
-  if (language != (german ? "de" : "en") || place.size() != 2) return {};
-  return "_CharacterData_" + place + ".lng";
+  return false;
 }
 
-std::shared_ptr<const Character> ReadCharacter(const std::string& name, bool german,
-                                               const std::string& imported_suffix) {
+// Core of Light's language import note (rom/archives/german_text_backup/language.txt): the imported language on
+// the first line, the disc language whose files took it on the second ("en", "es"). Both empty without an import
+// (CoL #201: an English import on the Es/It disc went into the _es files, and the English menu still named the
+// upgrades after their objects).
+struct ImportNote {
+  std::string language;
+  std::string place;
+};
+
+ImportNote ReadImportNote() {
+  const auto dir = g_rom / "archives" / "german_text_backup";
+  std::ifstream in(dir / "language.txt");
+  ImportNote note;
+  if (!in || !std::getline(in, note.language) || !std::getline(in, note.place)) return {};
+  for (std::string* s : {&note.language, &note.place}) {
+    while (!s->empty() && (s->back() == '\r' || s->back() == ' ')) s->pop_back();
+  }
+  if (note.language.size() != 2 || note.place.size() != 2 || !ImportRecordThere(dir)) return {};
+  return note;
+}
+
+std::shared_ptr<const Character> ReadCharacter(const std::string& name, bool german, const ImportNote& note) {
   auto pak = IgaArchive::Open(g_rom / "archives" / (name + ".pak"));
   if (!pak) return nullptr;
   auto igz = ReadFile(*pak, "/" + name + kCharacterSuffix);
@@ -212,9 +229,13 @@ std::shared_ptr<const Character> ReadCharacter(const std::string& name, bool ger
   const auto components = igz->Objects("CSkillsUpgradeComponentData");
   if (components.empty()) return nullptr;
   GameText text;
-  // The disc's own file in the menu's language, else the imported one, else (German) the _es one.
-  auto lng = ReadFile(*pak, "/" + name + (german ? kTextSuffix : kTextSuffixEn));
-  if (!lng && !imported_suffix.empty()) lng = ReadFile(*pak, "/" + name + imported_suffix);
+  // The disc's own file in the menu's language unless an import of another language went into it (the En/De
+  // disc: add_language.py --language fr puts French into _en, Core of Light into _de), else the file an import of
+  // the menu's language went into, else (German) the _es one.
+  const std::string own = german ? "de" : "en";
+  std::optional<alchemy::IgzFile> lng;
+  if (note.place != own || note.language == own) lng = ReadFile(*pak, "/" + name + (german ? kTextSuffix : kTextSuffixEn));
+  if (!lng && note.language == own) lng = ReadFile(*pak, "/" + name + "_CharacterData_" + note.place + ".lng");
   if (!lng && german) lng = ReadFile(*pak, "/" + name + kTextSuffixEs);
   if (lng) text = ReadText(*lng);
   const auto names = ObjectNames(*igz);
@@ -333,7 +354,7 @@ std::shared_ptr<const FigureImage> ReadPicture(const std::filesystem::path& arch
 // Reads what was asked for, one after the other, and ends when nothing is left.
 void Worker() {
   const bool german = skylanders::menu_draw::GermanText();
-  const std::string imported_suffix = ImportedTextSuffix(german);
+  const ImportNote note = ReadImportNote();
   for (;;) {
     std::string item;
     std::filesystem::path archive;
@@ -360,7 +381,7 @@ void Worker() {
       }
     }
     if (!item.starts_with(kKeyPrefix)) {
-      auto character = ReadCharacter(item, german, imported_suffix);
+      auto character = ReadCharacter(item, german, note);
       REXLOG_INFO("Toy upgrades: {} {}", item, character ? "read" : "has none");
       std::lock_guard<std::mutex> lock(g_mutex);
       g_characters[item] = std::move(character);
