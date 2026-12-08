@@ -137,6 +137,23 @@ std::vector<std::string> SaveFinds(std::span<const uint8_t> before, std::span<co
   return gems;
 }
 
+// The game's Soul Gem Skylanders and the ones a slot holds, with no side effects, for Core of Light's overview
+// (skylanders-portal CacheSoulGems, CoL #214): the same bits as SaveFinds, against nothing.
+std::string GemName(size_t place) { return SoulGemOf("SG_" + std::string(kGemMovies[place]) + ".bk2"); }
+std::vector<std::string> AllGems() {
+  std::vector<std::string> out;
+  for (size_t place = 0; place < kGemMovies.size(); ++place) out.push_back(GemName(place));
+  return out;
+}
+std::vector<std::string> GemsInSave(std::span<const uint8_t> slot) {
+  std::vector<std::string> out;
+  for (const uint32_t place :
+       skylanders::portal::VvTrackerBitsNew({}, slot, kGemFirstBit, uint32_t(kGemMovies.size()), kGemTracker)) {
+    out.push_back(GemName(place));
+  }
+  return out;
+}
+
 }  // namespace
 
 namespace superchargersrecomp {
@@ -146,6 +163,8 @@ void InstallWhere(const std::filesystem::path& user_data_root) {
   skylanders::WatchSoulGems(&SoulGemOf);
   g_user_data = user_data_root;
   skylanders::run::SetStoryLevels(kStoryLevels);
+  // Core of Light's Soul Gem overview reads this file beside the SDK's achievements\ (CoL #214).
+  skylanders::CacheSoulGems(user_data_root / "soul_gems" / "4156091F.txt", AllGems(), &GemsInSave);
   skylanders::WatchSoulGemSaves(&SlotFiles, &SaveFinds);
 }
 
