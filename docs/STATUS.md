@@ -805,3 +805,7 @@ above and docs/roadmap.md.
 ## 2026-12-09: shared libraries
 
 - Soul Gems page in the game's achievements list
+
+## 2026-12-09: shared libraries
+
+- Menu tab rows fit inside the menu; clearer F4 labels
