@@ -10,6 +10,7 @@ own check at start, the installer's check tool and the Core of Light launcher al
 | Skylanders - SuperChargers (Europe) (Es,It) | Spanish, Italian | `02846647633e93c627e74b92d3ad63a90e1504546958fc8d81e28ac65de1f9bc` | the disc the port was first made with; German or English from the En/De disc with `tools/german_text.py` |
 | Skylanders - SuperChargers (Europe) (Fr,Nl) | French, Dutch | `c6b1d7a32195ace94f31a49d750b06b01c817ed70ce3a41f3d977d3d80241f10` | XEX version `0.0.0.4`, `default.xex.code` pin `82450000:d379ae251fb9336a3ea4aadd46bfb6f0a51d5bef2cbc26b704e3c43c95234f7f`; French and Dutch text and voices (Dutch via `XLanguage::kDutch` / `user_language = 16`) |
 | Skylanders - SuperChargers (Scandinavia) (Sv,No,Da,Fi) | Swedish, Norwegian, Danish, Finnish | `71063aafa3f0ce3270d92fdf7e38a543a3056a385430b87ba672409e3e5a5c58` | XEX version `0.0.0.3`, the same code pin as the Fr/Nl disc; Swedish, Norwegian, Danish and Finnish text and voices (Core of Light #118) |
+| Skylanders - SuperChargers (USA) (En,Fr) | English, French | `0c44c6e11cfb34fd858bd05116f626dfecbefcada8c31d5687ea3e230e48d859` | XEX version `0.0.0.6`, region-free; the same code pin as the En/De disc (`82450000:3140330d...`), so the main exe runs it |
 
 ## Two exes for two builds
 
@@ -78,6 +79,6 @@ and `Nat1` onward) were not played through in this check.
 Any other Xbox 360 pressing whose code pin matches one in `default.xex.code` runs as well, without
 its hash here. The pin is where the code loads and the SHA-256 of the XEX header's page table from
 there on; the table holds a SHA-1 of every run of loaded pages (En/De and Es/It share one pin,
-and Fr/Nl has its own), so it needs no decryption. A different build (USA and other regions, most
-likely) is refused at start with its title, region and hash in the message, and needs its own
+and Fr/Nl has its own), so it needs no decryption. The USA (En,Fr) disc has the En/De pin. A
+different build is refused at start with its title, region and hash in the message, and needs its own
 address map. The PS3, Wii U and Xbox One discs aren't Xbox 360 executables at all.
