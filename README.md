@@ -40,7 +40,7 @@ it comes with this project.
 
 **Can I play with a friend?** Yes, two players on one PC, as on the console: the second player opens the portal menu on their controller (Guide, or Back + Start) and puts their Skylander on. L3 + R3 sorts out which controller plays which player. Online play isn't there yet.
 
-**Which game do I need? Does my Wii or PS3 copy work?** Your own copy of SuperChargers on Xbox 360: for now the European Xbox 360 discs ([which one exactly](#which-disc)), as an ISO or an extracted folder. The setup takes the game's data from it; nothing of the game comes with this. Wii, PS3 and other versions are different programs and don't work.
+**Which game do I need? Does my Wii or PS3 copy work?** Your own copy of SuperChargers on Xbox 360: a European or USA Xbox 360 disc ([which ones exactly](#which-disc)), as an ISO or an extracted folder. The setup takes the game's data from it; nothing of the game comes with this. Wii, PS3 and other versions are different programs and don't work.
 
 **Is this an emulator?** No. The game's code is recompiled into a Windows program, so it runs natively: higher resolutions, 60 FPS and more, a settings menu, the portal menu. Emulators like Dolphin or Xenia run the original game instead; both are fine ways to play.
 
@@ -165,7 +165,7 @@ new PC.
 
 ## Which disc
 
-Four European Xbox 360 discs work ([docs/game/discs.md](docs/game/discs.md)):
+Five Xbox 360 discs work ([docs/game/discs.md](docs/game/discs.md)):
 
 | Disc | Languages |
 |---|---|
@@ -173,8 +173,9 @@ Four European Xbox 360 discs work ([docs/game/discs.md](docs/game/discs.md)):
 | Skylanders - SuperChargers (Europe) (Es,It) | Spanish and Italian; English or German can be added (below) |
 | Skylanders - SuperChargers (Europe) (Fr,Nl) | French and Dutch, text and voices: another build of the game; the download carries an exe made from it, which the game starts by itself |
 | Skylanders - SuperChargers (Scandinavia) (Sv,No,Da,Fi) | Swedish, Norwegian, Danish and Finnish, text and voices: the same other build as the Fr/Nl disc |
+| Skylanders - SuperChargers (USA) (En,Fr) | English and French: the same code as the En/De disc |
 
-Any other pressing with the same code works as well: the check also compares the code part of the file ([docs/game/default.xex.code](docs/game/default.xex.code)). Other regions (USA and others) don't work yet: their executable is a different one.
+Any other pressing with the same code works as well: the check also compares the code part of the file ([docs/game/default.xex.code](docs/game/default.xex.code)). A disc that isn't in the table and is refused is worth an issue.
 
 ### English or German on the Spanish / Italian disc
 
