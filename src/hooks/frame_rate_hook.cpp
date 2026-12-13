@@ -132,7 +132,8 @@ int HeldSection() {
 
 // From where_hook.cpp's per-player hook, every frame for every player (`player`: his jump component). Players on
 // something that moves count too (where_hook.cpp: the position as the game reads it; Imaginators' Sky Fortress, an
-// airship, gave the map's coordinates there, 2026-12-04).
+// airship, gave the map's coordinates there, 2026-12-04, although its players had a parent at +8: so a parent is no
+// sign of local coordinates, and such reports are not left out; code review 2026-12-13 asked, the IM runs answer).
 void NoteFrameRateSection(uint32_t player, float x, float y) {
   int section = -1;
   for (int i = 0; i < int(std::size(kSections)) && section < 0; ++i) {
@@ -190,7 +191,9 @@ void SwapIntervalHook(PPCRegister& r3) {
                     double(REXCVAR_GET(frame_rate_limit)) / 15.0);
       }
     }
-    r3.u32 = (r3.u32 & ~0xF00u) | (interval << 8);
+    // Raised to it, never lowered: a slower interval the game asks for itself stays (code review 2026-12-13).
+    const uint32_t game = (r3.u32 >> 8) & 0xF;
+    r3.u32 = (r3.u32 & ~0xF00u) | (std::max(game, interval) << 8);
     return;
   }
   if (held.exchange(false)) {
