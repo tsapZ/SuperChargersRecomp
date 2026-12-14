@@ -36,6 +36,7 @@
 #include "game/toy_upgrades.h"
 #include "dev/gpu_diagnostics.h"
 #include "localization.h"
+#include "portal/one_copy.h"
 #include "portal_rex/achievements_ui.h"
 #include "portal_rex/discord_presence.h"
 #include "portal_rex/portal_menu.h"
@@ -374,6 +375,10 @@ class SuperchargersrecompApp : public rex::ReXApp {
     if (result.other_build && !result.sibling_exe.empty()) {
       REXLOG_INFO("default.xex is the game's other build ({}): starting {}", result.header, result.sibling_exe);
       rex::FlushLogging();
+      // That exe claims the data folder itself (one_copy_guard): this one gives its claim up first, or the other
+      // exe waits 30 s for this one to end and stops with "already running" (2026-12-14, the French / Dutch /
+      // Scandinavian discs never ran with 0.10.0-beta.4). If the start fails, this one only shows the message.
+      skylanders::ReleaseDataFolders();
       if (const auto code = skylanders::xex::RunSiblingBuild(result.sibling_exe)) std::_Exit(*code);
       REXLOG_ERROR("Could not start {}", result.sibling_exe);
     }
