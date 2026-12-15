@@ -177,6 +177,22 @@ Five Xbox 360 discs work ([docs/game/discs.md](docs/game/discs.md)):
 
 Any other pressing with the same code works as well: the check also compares the code part of the file ([docs/game/default.xex.code](docs/game/default.xex.code)). A disc that isn't in the table and is refused is worth an issue.
 
+### The title update
+
+The Xbox 360 title update adds the Racing Action Pack tracks, among other changes. It changes the game's
+code too, so it comes with its own exe, `superchargersrecompiled_update`, next to the normal one. It
+works with the USA disc only: that is the update the port is made for.
+
+1. Get the update's files from your own console (the title update package for the USA disc).
+2. Put them, extracted, into a folder `update` next to `rom`: `update\default.xexp` and
+   `update\archives\update.pak`. Not into `rom`.
+3. Start the game as always. It sees the update and starts the update's exe by itself.
+
+With the update the game keeps its saves in its own folder, `SuperChargers Update` next to
+`SuperChargers` (with a data folder of your own, such as a Core of Light profile, the same name plus
+` Update` next to it). The first start copies your saves over once, so your saves without the update
+stay as they are. Take the `update` folder away to play without the update again.
+
 ### English or German on the Spanish / Italian disc
 
 If you have the Es/It disc and also the En/De disc (or the PS3 disc), `tools/add_language.py` puts
