@@ -25,6 +25,9 @@ Source: "staging\superchargersrecompiled.exe"; DestDir: "{app}"; Flags: ignoreve
 ; The exe recompiled from the French / Dutch and Scandinavian discs' build (docs/game/discs.md): the game starts it
 ; itself for such a disc. Installed always, so a later disc change needs no new setup.
 Source: "staging\superchargersrecompiled_fr_nl_nordic.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+; The exe recompiled from the USA disc with its title update (README, The title update): the game starts it itself
+; when update\ beside rom\ holds that update. Installed always, so adding the update needs no new setup.
+Source: "staging\superchargersrecompiled_update.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "staging\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "staging\superchargersrecomp_xexcheck.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "settings_template.toml"; DestDir: "{tmp}"; Flags: dontcopy
