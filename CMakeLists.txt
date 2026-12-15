@@ -123,7 +123,12 @@ skylanders_game_icon(superchargersrecompiled "${CMAKE_CURRENT_SOURCE_DIR}/rom")
 # Two builds of the game (docs/game/discs.md): the downloads carry the exe recompiled from the En/De disc's code
 # (also the Es/It disc's) and, next to it, superchargersrecompiled_fr_nl_nordic from the Scandinavian disc's (also the
 # French / Dutch disc's). Each starts the other for a disc with the other code; both builds pass the same list.
+# The title update (its Racing Action Pack tracks among other changes) has its own exe, superchargersrecompiled_update,
+# built from the USA disc (the only one it patches; its code is the En/De disc's) and the update's default.xexp
+# (README, The title update). The game starts it when update\ beside rom\ holds that update and the disc is the USA
+# one (skylanders-portal src/xex/title_update.h), as Imaginators' 1.1.0 does.
 skylanders_game_xex(TARGET superchargersrecompiled PREFIX superchargersrecomp TITLE "Skylanders: SuperChargers"
                     HASH_FILE "${CMAKE_CURRENT_SOURCE_DIR}/docs/game/default.xex.sha256"
                     SIBLINGS "superchargersrecompiled@82450000:3140330d024070a570409f8ebb651593ffdf5e038495721f2ca3538dbecd4671"
-                             "superchargersrecompiled_fr_nl_nordic@82450000:d379ae251fb9336a3ea4aadd46bfb6f0a51d5bef2cbc26b704e3c43c95234f7f")
+                             "superchargersrecompiled_fr_nl_nordic@82450000:d379ae251fb9336a3ea4aadd46bfb6f0a51d5bef2cbc26b704e3c43c95234f7f"
+                    UPDATES "superchargersrecompiled_update@0c44c6e11cfb34fd858bd05116f626dfecbefcada8c31d5687ea3e230e48d859@84e348e6da5aaaa8fbd3ecb8ea20782d48e9c499917aad566b850ab445aaa699")

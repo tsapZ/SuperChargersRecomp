@@ -57,6 +57,7 @@
 
 #include "guest_memory.h"
 #include "portal_rex/portal_menu.h"
+#include "xex/title_update.h"
 
 namespace superchargersrecomp {
 namespace {
@@ -65,9 +66,27 @@ using Clock = std::chrono::steady_clock;
 
 constexpr uint32_t kMagicMomentInstance = 0x83764ED0;
 constexpr uint32_t kStateOffset = 0x2C;
-constexpr uint32_t kReasonOffset = 0x168;
-constexpr uint32_t kErrorTypeOffset = 0x1F8;
-constexpr uint32_t kPlayerOffset = 0x1FC;
+// _reason, _errorType and _currentPlayerId: the title update's exe (superchargersrecompiled_update, the USA disc and
+// the update) has a bigger CMagicMoment, with these 4, 16 and 16 bytes further on. Found 2026-12-15 by comparing the
+// same functions' loads and stores in both builds' recompiled code (func_match.py pairs them; the update's names
+// are written without "sub_" here, since title_update_addresses.py check reads those as hooks): sub_82A289D8 stw
+// 504 / lwz 508 / lwz 360 is the update's 82A83E78 stw 520 / lwz 524 / lwz 364, sub_829D7B78 lwz 360(r3) is its
+// 82A33E58 lwz 364(r3), sub_82A12CD0 lwz 508 is its 82A6C920 lwz 524; _magicMomentState at +0x2C is the same in
+// both. The title update's
+// address map (config/title_update_addresses.txt) moves addresses only, never offsets, so this picks them per build:
+// OwnTitleUpdate is empty for every build made from a disc alone (the En/De and the Fr/Nl/Nordic exes).
+struct FieldOffsets {
+  uint32_t reason;
+  uint32_t error_type;
+  uint32_t player;
+};
+
+const FieldOffsets& Fields() {
+  static const FieldOffsets fields = skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty()
+                                         ? FieldOffsets{0x168, 0x1F8, 0x1FC}
+                                         : FieldOffsets{0x16C, 0x208, 0x20C};
+  return fields;
+}
 constexpr uint32_t kStateZoomOut = 3;
 constexpr uint32_t kStateIdle = 5;
 // A player's Skylander died: the game waits for another one in this state (the state list above).
@@ -116,7 +135,7 @@ std::optional<Prompt> CurrentPrompt(rex::memory::Memory* memory) {
   }
   const auto state = ReadGuest32(memory, *instance + kStateOffset);
   g_active.store(state && *state != 0 && *state <= kLastState);
-  const auto player = ReadGuest32(memory, *instance + kPlayerOffset);
+  const auto player = ReadGuest32(memory, *instance + Fields().player);
   if (state && *state != g_last_state) {
     // The state sequence of one figure change, e.g. to time the portal menu against it or the
     // game's speed at a higher frame rate. A few lines per figure change, so at info level.
@@ -128,7 +147,7 @@ std::optional<Prompt> CurrentPrompt(rex::memory::Memory* memory) {
     // A Skylander out of health: marked in the menu until it has rested (a new level).
     if (*state == kStateDead && player && *player < 4) skylanders::PlayerSkylanderTired(*player);
   }
-  const auto reason = ReadGuest32(memory, *instance + kReasonOffset);
+  const auto reason = ReadGuest32(memory, *instance + Fields().reason);
   if (!state || !player || !reason) return std::nullopt;
   // A Skylander died: the game waits for that player's next one, as at its prompt.
   if (*state == kStateDead && *player < 4) return Prompt{*player, *reason};
@@ -146,7 +165,7 @@ std::optional<uint32_t> CurrentError(rex::memory::Memory* memory) {
   if (!instance || !*instance) return std::nullopt;
   const auto state = ReadGuest32(memory, *instance + kStateOffset);
   if (!state || *state != kStateError) return std::nullopt;
-  const auto error = ReadGuest32(memory, *instance + kErrorTypeOffset);
+  const auto error = ReadGuest32(memory, *instance + Fields().error_type);
   if (!error || *error > 64) return std::nullopt;
   return *error;
 }
