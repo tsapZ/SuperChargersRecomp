@@ -249,6 +249,9 @@ void Watch(rex::memory::Memory* memory) {
       vehicle_request = vehicle;
       vehicle_since = Clock::now();
       vehicle_opened = false;
+      // At once, the menu only after kOpenDelay: a menu the player opened before that pressed Start and B as its pause
+      // and held the chosen vehicle back while the game counted as busy (as Trap Team's traps, Core of Light #249).
+      if (vehicle) skylanders::CompanionRequestNoticed();
       if (!vehicle) skylanders::CompanionRequestEnded();
     }
     if (vehicle_request && !vehicle_opened && Clock::now() - vehicle_since >= kOpenDelay) {
