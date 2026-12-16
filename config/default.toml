@@ -202,6 +202,50 @@ address = 0x82F94A78
 name = "StuckFallingRespawnHook"
 registers = ["f1", "f31"]
 
+# The game's clock and six timers add up their time in whole ticks of 1/8192 s and lose what is cut off each frame, which
+# in very slow motion above 60 FPS is all of it: at game speed 0.01 and 120 FPS the game's time stands still (measured
+# 2026-12-16; Core of Light #230). Each address is the fctiwz that cuts the frame's ticks: 0x828A6420 the clock
+# (sub_828A6288, +0x1C the game time), 0x82B0EB04 (+0x50), 0x82D98F14 (+0x28), 0x82D9CD98 (+0x14), 0x82EF7EA4 (+0x180),
+# 0x82F1A540 (+0x1C) and 0x82F1B418 (+0x1C) the timers, with the ticks in the first register and the object they go to
+# in the second. Found by the constant (-8192.0 at 0x82002C44) and the sum stored back to the field it was read from.
+# src/hooks/tick_rest_hook.cpp keeps the rest for the object's next frame. Safe: the ticks stay a whole number, no
+# function reads the register again before it is written anew, and over a second the sum differs from the game's own by
+# less than one tick per frame.
+[[midasm_hook]]
+address = 0x828A6420
+name = "TickRestHook"
+registers = ["f13", "r31"]
+
+[[midasm_hook]]
+address = 0x82B0EB04
+name = "TickRestHook"
+registers = ["f12", "r31"]
+
+[[midasm_hook]]
+address = 0x82D98F14
+name = "TickRestHook"
+registers = ["f12", "r31"]
+
+[[midasm_hook]]
+address = 0x82D9CD98
+name = "TickRestHook"
+registers = ["f0", "r3"]
+
+[[midasm_hook]]
+address = 0x82EF7EA4
+name = "TickRestHook"
+registers = ["f12", "r31"]
+
+[[midasm_hook]]
+address = 0x82F1A540
+name = "TickRestHook"
+registers = ["f12", "r3"]
+
+[[midasm_hook]]
+address = 0x82F1B418
+name = "TickRestHook"
+registers = ["f11", "r31"]
+
 # A full memory pool (Core of Light #187, 2026-12-05): the game's allocator sub_8245F4D0(pool, size, alignment) jumps to
 # 0x8245F6FC when the pool's own alloc (vtable +140) gave 0; with the pool's byte +42 set and a handler at [0x837DF7EC]
 # it then calls that handler (sub_828BFDA0, the console's green out-of-memory screen; the game crashed in it here).
