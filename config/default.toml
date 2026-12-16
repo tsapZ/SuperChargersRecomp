@@ -246,6 +246,16 @@ address = 0x82F1B418
 name = "TickRestHook"
 registers = ["f11", "r31"]
 
+# The size of the game's Default pool with bigger slots for mods (SuperChargersRecomp #19, 2026-12-16): sub_8245CE48
+# makes the pool; its instruction at 0x8245CF54 reads the size (the word at 0x83737060 sub_8289E968 wrote: 153.2 MB, 140.9 MB
+# in title update 5) into r30, and the bl at 0x8245CF58 comes before the size is used. Found from the crash log's full
+# pool and the one reader of that word. src/hooks/slot_size_hook.cpp adds what hero_data_slot_size and
+# vehicle_slot_size add. Safe: without those settings r30 stays as it is.
+[[midasm_hook]]
+address = 0x8245CF58
+name = "SlotPoolSizeHook"
+registers = ["r30"]
+
 # A full memory pool (Core of Light #187, 2026-12-05): the game's allocator sub_8245F4D0(pool, size, alignment) jumps to
 # 0x8245F6FC when the pool's own alloc (vtable +140) gave 0; with the pool's byte +42 set and a handler at [0x837DF7EC]
 # it then calls that handler (sub_828BFDA0, the console's green out-of-memory screen; the game crashed in it here).

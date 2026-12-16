@@ -8,8 +8,13 @@
 // sub_836C3B70 then copies both pairs into the game's memory budget table (its +112 and +96), which the allocations
 // follow later. Found from the tool's exe patch: its two byte signatures land in exactly these initializers (checked
 // against the release build 2026-11-18). A setting above the game's size is written over both words right after the
-// initializer ran; 0 (the default) and anything not above the game's size leave the game as it is. A bigger slot only
-// takes that much more of the game's heap (the tool's author played with 0x279800 and 0x2C2000, +1 MB each).
+// initializer ran; 0 (the default) and anything not above the game's size leave the game as it is.
+//
+// All slots together are one block of the game's Default pool: sub_828BD498 adds up (heroes x 9 sizes) + (vehicles x 3
+// sizes), hero data and vehicle one of them each, and with two players sub_8298DF00 and sub_8298DF68 count 4 heroes and
+// 4 vehicles. +1 MB each (0x279800 and 0x2C2000, what the tool's author played with) is 8 MB more. The pool has room
+// for that in the disc's game (153.2 MB), but title update 5 made it 140.9 MB: 4.4 MB short, and the game crashed as it
+// started (SuperChargersRecomp #19, 2026-12-16). So SlotPoolSizeHook gives the pool what the slots add.
 
 #include <cstdint>
 
@@ -37,6 +42,9 @@ namespace {
 
 constexpr uint32_t kHeroSlot = 0x8373D548;
 constexpr uint32_t kVehicleSlot = 0x8373D478;
+constexpr uint32_t kSlotsOfAKind = 4;  // heroes, and vehicles, with two players (sub_8298DF00, sub_8298DF68)
+
+uint32_t g_slots_add = 0;  // bytes all enlarged slots together add; set by the initializers, before any pool exists
 
 // Both words of a size pair, when the setting asks for more than the game wrote.
 void Enlarge(uint8_t* base, uint32_t at, int32_t wanted, const char* what) {
@@ -44,6 +52,7 @@ void Enlarge(uint8_t* base, uint32_t at, int32_t wanted, const char* what) {
   if (wanted <= 0 || uint32_t(wanted) <= game) return;
   rex::memory::store_and_swap<uint32_t>(base + at, uint32_t(wanted));
   rex::memory::store_and_swap<uint32_t>(base + at + 4, uint32_t(wanted));
+  g_slots_add += (uint32_t(wanted) - game) * kSlotsOfAKind;
   REXLOG_INFO("Mods: {} slot {:#x} bytes (the game's {:#x})", what, uint32_t(wanted), game);
 }
 
@@ -60,4 +69,14 @@ REX_HOOK_RAW(sub_836C38A0) {
 REX_HOOK_RAW(sub_836C3938) {
   __imp__sub_836C3938(ctx, base);
   Enlarge(base, kVehicleSlot, REXCVAR_GET(vehicle_slot_size), "vehicle");
+}
+
+// 0x8245CF58 in sub_8245CE48, which makes the Default pool: r30 is its size, just read. Nothing to do without bigger
+// slots. Rounded up to 64 KB, the game's own sizes are whole KB.
+void SlotPoolSizeHook(PPCRegister& size) {
+  if (g_slots_add == 0) return;
+  const uint32_t add = (g_slots_add + 0xFFFFu) & ~0xFFFFu;
+  REXLOG_INFO("Mods: the game's Default pool {:#x} bytes (the game's {:#x}) for the bigger slots", size.u32 + add,
+              size.u32);
+  size.u64 = uint64_t(size.u32) + add;
 }
