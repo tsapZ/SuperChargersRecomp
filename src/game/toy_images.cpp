@@ -143,6 +143,13 @@ constexpr uint16_t kSeries2 = 0x800;
 constexpr uint16_t kAlternateDeco = 0x400;
 constexpr uint16_t kLightCore = 0x200;
 constexpr uint16_t kDecoIdMask = 0x1FF;
+// This year's figures (the SuperChargers and their vehicles' variants) have one more bit in the variant number on the
+// figure and in the catalog than in the toy data: Dark Super Shot Stealth Elf is 0x4502 there and 0x4402 (year 4,
+// alternate deco, deco 2) here. Read 2026-12-16 from all 263 toy data files; until then none of them matched, and they
+// showed the plain toy's picture (Core of Light #247).
+constexpr uint16_t kYearFourBit = 0x100;
+// A variant of any year: Lob-Star's Winterfest variant has the year 0xFFFFFFFF.
+constexpr uint16_t kAnyYear = 0xF000;
 
 struct Toy {
   std::string material;                                   // the default collection material
@@ -164,6 +171,15 @@ std::string CollectionMaterial(const IgzFile& igz, uint32_t handle) {
   const auto name = igz.ExternalName(handle);
   if (!name || !name->first.starts_with(kCollectionPrefix)) return {};
   return name->first;
+}
+
+// The entry for a catalog variant, or end(): its own number, else without the 2015 bit, else the one for any year.
+template <class Map>
+auto FindVariant(const Map& variants, uint16_t variant) {
+  auto it = variants.find(variant);
+  if (it == variants.end()) it = variants.find(uint16_t(variant & ~kYearFourBit));
+  if (it == variants.end()) it = variants.find(uint16_t(variant | kAnyYear));
+  return it;
 }
 
 uint16_t VariantNumber(const IgzFile& igz, size_t object) {
@@ -327,7 +343,7 @@ std::unordered_map<uint32_t, std::string> GermanNames(const ToyMap& toys) {
     auto toy = toys.find(sky.id);
     if (toy == toys.end() || toy->second.name_de.empty()) continue;
     const uint32_t key = uint32_t(sky.id) << 16 | sky.variant;
-    if (auto v = toy->second.variant_names_de.find(sky.variant); v != toy->second.variant_names_de.end()) {
+    if (auto v = FindVariant(toy->second.variant_names_de, sky.variant); v != toy->second.variant_names_de.end()) {
       if (!v->second.empty()) names.emplace(key, v->second);
     } else if (sky.name.starts_with(lowest[sky.id]->name)) {
       names.emplace(key, toy->second.name_de + std::string(sky.name.substr(lowest[sky.id]->name.size())));
@@ -508,7 +524,7 @@ std::shared_ptr<const FigureImage> Lookup(uint16_t id, uint16_t variant) {
   auto it = g_toys.find(id);
   if (it == g_toys.end()) return nullptr;
   const Toy& toy = it->second;
-  if (auto v = toy.variants.find(variant); v != toy.variants.end()) {
+  if (auto v = FindVariant(toy.variants, variant); v != toy.variants.end()) {
     if (auto icon = Icon(v->second)) return icon;
   }
   return Icon(toy.material);
