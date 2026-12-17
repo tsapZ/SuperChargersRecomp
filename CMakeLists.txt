@@ -71,6 +71,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/frame_rate_hook.cpp
     src/hooks/fxaa_scale_hook.cpp
     src/hooks/intro_skip_hook.cpp
+    src/hooks/online_party_hook.cpp
     src/hooks/god_mode_hook.cpp
     src/hooks/attribute_cheats_hook.cpp
     src/hooks/post_effects_hook.cpp
