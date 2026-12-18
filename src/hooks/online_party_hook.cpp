@@ -19,6 +19,11 @@
 //   (sub_82B29EB8: party manager, the friend's player id, 1, where the reason of a refusal goes). Refused (15: the own party is still
 //   being made; 18: no party of its own yet) = again two seconds later. One description is joined once: who leaves stays out.
 //
+// The guest joins only once its own Skylander stands in a level (dev/where.h HasPlayer: not the title, its menus or a load), as a player
+// who accepts an invitation on the console stands in the hub. Without that (2026-12-18, three runs) the guest joined while both saves
+// loaded, neither reached the hub, and the guest crashed when the kit moved them on. The parties themselves are made as before, while
+// the save loads: a host whose party was made only in the hub turned the guest down (ConnectionStatus=1 after five packets each way).
+//
 // The packets themselves go through the kernel's sockets (rexglue-sdk, system_link_address and system_link_peers).
 
 #include <array>
@@ -35,6 +40,8 @@
 #include <rex/memory/utils.h>
 #include <rex/ppc/context.h>
 #include <rex/system/system_link.h>
+
+#include "dev/where.h"
 
 REXCVAR_DEFINE_STRING(online_party_folder, "", "Online",
                       "The story with a friend over the internet: the folder where the co-op add-on takes and puts the party's "
@@ -82,7 +89,7 @@ bool Enabled() {
 // The guest: the host's description, once it is there and this copy has a party of its own (the game leaves it for the friend's).
 void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
   static const bool join = REXCVAR_GET(online_party_join) && !rex::system::system_link::peers().empty();
-  if (!join) return;
+  if (!join || !skylanders::dev::HasPlayer()) return;
   using Clock = std::chrono::steady_clock;
   static Clock::time_point next{};
   static Party joined{};
