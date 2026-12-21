@@ -13,7 +13,7 @@ and hide all input from the game while they are open. They speak the language th
 | Settings menu (also over the portal or player menu, which then closes as with B) | Back + RB | F4 | `settings_menu_buttons`, `bind_settings_menu` |
 | Achievements | F4 > Game > Achievements | F7 | `bind_achievements` |
 | Quit or restart the game (both ask first, "No" chosen) | F4 > Game > "Quit the game" / "Restart the game" | Alt+F4 | |
-| All settings (developer list of the SDK) | from the settings menu, last page | F10 | `bind_settings` |
+| All settings (developer list of the SDK) | from the settings menu, last page | F11 | `bind_settings` |
 | Portal developer tools (put any figure on) | | F8 | `bind_portal_overlay` |
 | Debug overlay (FPS) | | F3 | `bind_debug_overlay` |
 
@@ -80,7 +80,7 @@ the figures on the emulated portal, A marks one to take off, Continue takes them
   button does in the game (`pad_map_a` ... `pad_map_rs`, e.g. a shoulder button doing B's job) and
   how strongly each player's controller vibrates (`pad_rumble_p1` / `_p2`, 10 % steps, the
   controller buzzes at each change; SwapForceRecomp #71, #73).
-- **Advanced:** opens the SDK's list of every setting (F10, keyboard and mouse).
+- **Advanced:** opens the SDK's list of every setting (F11, keyboard and mouse).
 
 LB / RB or LT / RT switch the page, up / down pick a setting, left / right (or A) change it, B or
 Start close. **Y saves** into `superchargersrecomp.toml` (only the changed lines). Settings that only apply at
