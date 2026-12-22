@@ -403,3 +403,15 @@ registers = ["f1"]
 address = 0x826FC1E8
 name = "MovieEndCheckHook"
 registers = ["r31"]
+
+# 0x828B597C is lwz r11,20(r30) in sub_828B5930, a model instance's update: r30 is its CBehaviorCharacter,
+# and the function reads that character's _havokBehaviorCharacter (+0x14) and then its +0x40 without a null
+# check, while it checks the character, the combiner and the skeleton before (each a jump to 0x828B5990,
+# which hands the character back). Found in a LAN party test (2026-12-18, the guest crashed reading guest
+# 0x40 at 0x828B5984 with r11 = 0). src/hooks/behavior_model_guard_hook.cpp goes the same way when either
+# is null. Safe: it only acts where the game would read address 0x14 or 0x40.
+[[midasm_hook]]
+address = 0x828B597C
+name = "BehaviorModelGuardHook"
+registers = ["r30"]
+jump_address_on_true = 0x828B5990
