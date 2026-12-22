@@ -71,7 +71,6 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/frame_rate_hook.cpp
     src/hooks/fxaa_scale_hook.cpp
     src/hooks/intro_skip_hook.cpp
-    src/hooks/online_party_hook.cpp
     src/hooks/god_mode_hook.cpp
     src/hooks/attribute_cheats_hook.cpp
     src/hooks/behavior_model_guard_hook.cpp
@@ -86,6 +85,11 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/player_place_hook.cpp
     src/hooks/slot_size_hook.cpp
 )
+# The story with a friend online: not in the title update's own exe (below), whose party functions Activision changed.
+# None of the hook's addresses holds there, so config/title_update_addresses.txt keeps them as they are.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rom/default.xexp")
+    list(APPEND SUPERCHARGERSRECOMP_SOURCES src/hooks/online_party_hook.cpp)
+endif()
 
 if(WIN32)
     add_executable(superchargersrecompiled WIN32 ${SUPERCHARGERSRECOMP_SOURCES})
