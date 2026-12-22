@@ -28,6 +28,7 @@
 #include <rex/ppc/context.h>
 
 #include "dev/where.h"
+#include "portal_rex/player_places.h"
 #include "portal/vv_save.h"
 #include "portal_rex/portal_menu.h"
 #include "portal_rex/run_rules.h"
@@ -173,6 +174,23 @@ void InstallWhere(const std::filesystem::path& user_data_root) {
 
 }  // namespace superchargersrecomp
 
+// The swap wheel over the Skylander (player_place_hook.cpp, Core of Light #280): a point over his head, about his height above
+// the place at his feet.
+constexpr float kOverHead = 150.0f;
+
+namespace {
+// The number of the player this Skylander belongs to, 0 for player 1, 4 for nobody's: the entity's handle at +248 leads to
+// their CPlayer (sub_829C7E98 takes the same way), whose _playerId is at +56. A handle's object is at its +20 when none of
+// the bits 0x03000000 is set in its first word (else it goes through a lock, and that frame is left out).
+uint32_t PlayerOf(uint8_t* base, uint32_t entity) {
+  const uint32_t handle = Load32(base, entity + 248);
+  if (!GuestPointer(handle) || (Load32(base, handle) & 0x03000000)) return 4;
+  const uint32_t player = Load32(base, handle + 20);
+  return GuestPointer(player) ? Load32(base, player + 56) : 4;
+}
+
+}  // namespace
+
 extern "C" void __imp__sub_82F949B8(PPCContext& __restrict ctx, uint8_t* base);
 
 REX_HOOK_RAW(sub_82F949B8) {
@@ -181,6 +199,15 @@ REX_HOOK_RAW(sub_82F949B8) {
   if (GuestPointer(entity)) {
     const float x = LoadFloat(base, entity + 16), y = LoadFloat(base, entity + 20);
     skylanders::dev::ReportPlayerFrame(component, x, y, LoadFloat(base, entity + 24), Load32(base, entity + 8) != 0);
+    if (skylanders::PlayerPlacesWanted()) {
+      const uint32_t player = PlayerOf(base, entity);
+      // In a vehicle the place is the seat's, in the vehicle: none for the wheel then.
+      if (Load32(base, entity + 8)) {
+        skylanders::NotePlayerAboard(player);
+      } else {
+        skylanders::NotePlayerPlace(player, x, y, LoadFloat(base, entity + 24) + kOverHead);
+      }
+    }
     // A part of a level that needs the console's 30 FPS (frame_rate_hook.cpp, Core of Light #192).
     superchargersrecomp::NoteFrameRateSection(component, x, y);
   }

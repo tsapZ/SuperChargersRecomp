@@ -57,6 +57,11 @@
 // calls the toy's lowest variant (the Dragonfire Cannon is 0x1206), and keeps what the catalog adds
 // to that ("Sunscraper Spire (LightCore)" -> "Sonnenkratzer (LightCore)"); the others keep the
 // catalog's more specific name ("Platinum Treasure Chest").
+//
+// The magic items without a collection material (Core of Light #291: they showed the menu's placeholder) take theirs from
+// the game's other screens (kItemPictures, the archives searched by name 2026-12-22): the trophies from the Action Packs'
+// trophy screen, Sheep Wreck Island and the Tower of Time from the Legendary Treasure list, the UFO Hat from the hats.
+// They come in every shape, so they are cut to what is visible and centred (portal/centred_picture.h).
 
 #include "toy_images.h"
 
@@ -83,6 +88,7 @@
 
 #include "alchemy/iga_archive.h"
 #include "alchemy/igz_file.h"
+#include "portal/centred_picture.h"
 #include "portal/figure_catalog.h"
 #include "portal_rex/menu_draw.h"
 #include "portal_rex/portal_menu.h"
@@ -150,6 +156,26 @@ constexpr uint16_t kDecoIdMask = 0x1FF;
 constexpr uint16_t kYearFourBit = 0x100;
 // A variant of any year: Lob-Star's Winterfest variant has the year 0xFFFFFFFF.
 constexpr uint16_t kAnyYear = 0xF000;
+
+// The items' pictures from other screens (see the top of this file). A chest is two textures over each other, its body and
+// its closed lid. `deco`: the variant's deco id, or kAnyDeco; the first entry that fits counts.
+constexpr int kAnyDeco = -1;
+struct ItemPicture {
+  uint16_t id;
+  int deco;
+  const char* archive;
+  std::string_view texture;
+  std::string_view lid;
+};
+constexpr ItemPicture kItemPictures[] = {
+    {3300, kAnyDeco, "CollectibleTrackerIcons.pak", "!LegendaryTreasure_SheepWreckIsland`tga,101.igz", {}},
+    {3301, kAnyDeco, "CollectibleTrackerIcons.pak", "!LegendaryTreasure_TowerOfTime`tga,101.igz", {}},
+    {3204, kAnyDeco, "CollectibleTrackerIcons.pak", "!Hats!Hat_2013_UFOHat`tga,101.igz", {}},
+    {3500, kAnyDeco, "AP_Trophies.pak", "!Trophies!SkyTrophy_Unlocked`tga,101.igz", {}},
+    {3501, kAnyDeco, "AP_Trophies.pak", "!Trophies!LandTrophy_Unlocked`tga,101.igz", {}},
+    {3502, kAnyDeco, "AP_Trophies.pak", "!Trophies!SeaTrophy_Unlocked`tga,101.igz", {}},
+    {3503, kAnyDeco, "AP_Trophies.pak", "!Trophies!KaosTrophy_Unlocked`tga,101.igz", {}},
+};
 
 struct Toy {
   std::string material;                                   // the default collection material
@@ -449,6 +475,34 @@ int IndexArt(const IgaArchive& archive, IconMap& icons) {
   return count;
 }
 
+// The items' pictures (kItemPictures) by their texture's name. Returns how many it read.
+int IndexItemPictures(const std::filesystem::path& archives, IconMap& icons) {
+  int count = 0;
+  std::optional<IgaArchive> archive;
+  const char* open = nullptr;
+  for (const ItemPicture& item : kItemPictures) {
+    if (!open || std::string_view(open) != item.archive) {
+      archive = IgaArchive::Open(archives / item.archive);
+      open = item.archive;
+    }
+    if (!archive) continue;
+    std::shared_ptr<FigureImage> body, lid;
+    for (size_t i = 0; i < archive->size(); ++i) {
+      const std::string& name = archive->name(i);
+      if (!body && EndsWith(name, item.texture)) body = ReadPicture(*archive, i);
+      if (!lid && !item.lid.empty() && EndsWith(name, item.lid)) lid = ReadPicture(*archive, i);
+    }
+    auto picture = body ? skylanders::portal::CentredPicture(std::vector{body, lid}) : nullptr;
+    if (!picture) {
+      REXLOG_WARN("Toy images: no picture for item {} in {}", item.id, item.archive);
+      continue;
+    }
+    icons[std::string(item.texture)] = std::move(picture);
+    ++count;
+  }
+  return count;
+}
+
 void Load(std::filesystem::path rom) {
   const auto start = Clock::now();
   auto toydata = IgaArchive::Open(rom / "archives" / kToyDataArchive);
@@ -463,6 +517,8 @@ void Load(std::filesystem::path rom) {
   auto tracker = IgaArchive::Open(rom / "archives" / kTrackerArchive);
   const SharpMap sharp = tracker ? IndexSharpIcons(*tracker) : SharpMap{};
   IndexIcons(*materials, icons, tracker ? &*tracker : nullptr, sharp);
+  const int items = IndexItemPictures(rom / "archives", icons);
+  REXLOG_INFO("Toy images: {} of {} item pictures from other screens", items, std::size(kItemPictures));
   int symbols = 0;
   for (const char* name : {kElementArchive, kCoinArchive, kTerrainArchive}) {
     if (auto art = IgaArchive::Open(rom / "archives" / name)) symbols += IndexArt(*art, icons);
@@ -521,13 +577,17 @@ std::optional<skylanders::FigureTrait> Terrain(uint16_t id) {
 std::shared_ptr<const FigureImage> Lookup(uint16_t id, uint16_t variant) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_ready) return nullptr;
-  auto it = g_toys.find(id);
-  if (it == g_toys.end()) return nullptr;
-  const Toy& toy = it->second;
-  if (auto v = FindVariant(toy.variants, variant); v != toy.variants.end()) {
-    if (auto icon = Icon(v->second)) return icon;
+  if (auto it = g_toys.find(id); it != g_toys.end()) {
+    const Toy& toy = it->second;
+    if (auto v = FindVariant(toy.variants, variant); v != toy.variants.end()) {
+      if (auto icon = Icon(v->second)) return icon;
+    }
+    if (auto icon = Icon(toy.material)) return icon;
   }
-  return Icon(toy.material);
+  for (const ItemPicture& item : kItemPictures) {
+    if (item.id == id && (item.deco == kAnyDeco || item.deco == (variant & kDecoIdMask))) return Icon(std::string(item.texture));
+  }
+  return nullptr;
 }
 
 std::optional<std::string> GermanName(uint16_t id, uint16_t variant) {
