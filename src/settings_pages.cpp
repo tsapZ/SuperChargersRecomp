@@ -279,44 +279,7 @@ SettingsPage GraphicsPage() {
        "An: HUD und Men\xC3\xBCs in ihren eigenen Proportionen an den Fensterr\xC3\xA4ndern statt "
        "gestreckt.\n"
        "Aus: auf die Fensterbreite gestreckt."});
-  return page;
-}
-
-SettingsPage FrameRatePage() {
-  SettingsPage page{"Frame rate", "Bildrate", {}};
-  // The game swaps with presentation interval 2 (30 FPS), as Swap Force; hooks/frame_rate_hook.cpp
-  // sets 1 with present_interval, and frame_rate_limit sets the emulated vblank rate. Measured
-  // 2026-10-21 in play: 30.0 FPS with frame_rate_limit 60 and 72.0 with 144 at the game's interval,
-  // 144.2 with present_interval 1. Game speed: the magic moment's states around a figure's arrival
-  // last as long at 144 as at 30 FPS (the intro 7.34 against 7.45 s, the portal sequence 5.88
-  // against 5.94 s). docs/STATUS.md.
-  // One frame rate row as in the other games (the owner, 2026-10-24: the separate "60 FPS und mehr"
-  // switch was confusing). present_interval stays 1 (the app header), so the limit alone sets the
-  // rate; 30 is the console's rate.
-  page.settings.push_back(
-      {"frame_rate_limit", "Frame rate", "Bildrate",
-       "The game was made for 30 FPS and keeps its normal speed at higher rates.\n"
-       "Best: your screen's refresh rate. If your PC can't reach it, the game simply runs as "
-       "fast as it can.",
-       "Das Spiel ist f\xC3\xBCr 30 FPS gemacht und l\xC3\xA4uft auch mit mehr FPS normal schnell.\n"
-       "Am besten: die Bildwiederholrate deines Bildschirms. Schafft dein PC das nicht, l\xC3\xA4uft "
-       "das Spiel einfach so schnell, wie er kann.",
-       {{"30", "30 (as on the console)", "30 (wie auf der Konsole)"},
-        {"60", "60", "60"},
-        {"120", "120", "120"},
-        {"144", "144", "144"},
-        {"165", "165", "165"},
-        {"200", "200", "200"},
-        {"240", "240", "240"}}});
-  page.settings.push_back({"vsync", "VSync", "VSync",
-                           "Waits for the screen before showing a frame.\n"
-                           "On: the picture never tears in two when the camera moves.\n"
-                           "Off: reacts a tiny bit faster but may tear; with a FreeSync or G-Sync screen it follows "
-                           "the game's frame rate instead.",
-                           "Wartet vor jedem Bild auf den Bildschirm.\n"
-                           "An: Das Bild rei\xC3\x9Ft bei Kamerabewegungen nie in zwei Teile.\n"
-                           "Aus: reagiert minimal schneller, kann aber rei\xC3\x9F" "en; mit einem FreeSync- "
-                           "oder G-Sync-Bildschirm folgt er dann der Bildrate des Spiels."});
+  // For the few who need them: how the game is drawn, and on what.
   page.settings.push_back(
       {"render_target_path_d3d12", "Render path", "Renderpfad",
        "How the Xbox 360's graphics memory is emulated.\n"
@@ -356,6 +319,45 @@ SettingsPage FrameRatePage() {
        {{"any", "Automatic (D3D12)", "Automatisch (D3D12)"}, {"d3d12", "D3D12", "D3D12"},
         {"vulkan", "Vulkan", "Vulkan"},
         {"native", "Native Vulkan (experimental)", "Natives Vulkan (experimentell)"}}});
+  return page;
+}
+
+SettingsPage FrameRatePage() {
+  SettingsPage page{"Frame rate", "Bildrate", {}};
+  // The game swaps with presentation interval 2 (30 FPS), as Swap Force; hooks/frame_rate_hook.cpp
+  // sets 1 with present_interval, and frame_rate_limit sets the emulated vblank rate. Measured
+  // 2026-10-21 in play: 30.0 FPS with frame_rate_limit 60 and 72.0 with 144 at the game's interval,
+  // 144.2 with present_interval 1. Game speed: the magic moment's states around a figure's arrival
+  // last as long at 144 as at 30 FPS (the intro 7.34 against 7.45 s, the portal sequence 5.88
+  // against 5.94 s). docs/STATUS.md.
+  // One frame rate row as in the other games (the owner, 2026-10-24: the separate "60 FPS und mehr"
+  // switch was confusing). present_interval stays 1 (the app header), so the limit alone sets the
+  // rate; 30 is the console's rate.
+  page.settings.push_back(
+      {"frame_rate_limit", "Frame rate limit", "Bildraten-Limit",
+       "The game was made for 30 FPS and keeps its normal speed at higher rates.\n"
+       "Best: your screen's refresh rate. If your PC can't reach it, the game simply runs as "
+       "fast as it can.",
+       "Das Spiel ist f\xC3\xBCr 30 FPS gemacht und l\xC3\xA4uft auch mit mehr FPS normal schnell.\n"
+       "Am besten: die Bildwiederholrate deines Bildschirms. Schafft dein PC das nicht, l\xC3\xA4uft "
+       "das Spiel einfach so schnell, wie er kann.",
+       {{"30", "30 (as on the console)", "30 (wie auf der Konsole)"},
+        {"60", "60", "60"},
+        {"120", "120", "120"},
+        {"144", "144", "144"},
+        {"165", "165", "165"},
+        {"200", "200", "200"},
+        {"240", "240", "240"}}});
+  page.settings.push_back({"vsync", "VSync", "VSync",
+                           "Waits for the screen before showing a frame.\n"
+                           "On: the picture never tears in two when the camera moves.\n"
+                           "Off: reacts a tiny bit faster but may tear; with a FreeSync or G-Sync screen it follows "
+                           "the game's frame rate instead.",
+                           "Wartet vor jedem Bild auf den Bildschirm.\n"
+                           "An: Das Bild rei\xC3\x9Ft bei Kamerabewegungen nie in zwei Teile.\n"
+                           "Aus: reagiert minimal schneller, kann aber rei\xC3\x9F" "en; mit einem FreeSync- "
+                           "oder G-Sync-Bildschirm folgt er dann der Bildrate des Spiels."});
+  skylanders::AddFrameRateDisplay(page);
   return page;
 }
 
@@ -404,7 +406,8 @@ SettingsPage GamePage() {
                            "Skips the long movie at the start of a new game.",
                            "\xC3\x9C" "berspringt den langen Film beim Start eines neuen Spiels."});
   // hooks/skip_talks_hook.cpp: the auto skip switch says yes right after B or Y; in a talk B taps Y.
-  page.settings.push_back({"skip_talks", "Skip talks", "Gespr\xC3\xA4" "che \xC3\xBC" "berspringen",
+  page.settings.push_back({"skip_talks", "Let B skip every talk",
+                           "Gespr\xC3\xA4" "che mit B \xC3\xBC" "berspringbar",
                            "B or Y skips every cutscene in the levels, also the ones the game only lets "
                            "you skip when you play a level again, and B ends every talk. Nothing is skipped "
                            "without a press.",
@@ -463,6 +466,24 @@ SettingsPage PortalPage() {
        "When the game asks for a Skylander, the portal menu comes up for that player.",
        "Wenn das Spiel nach einem Skylander fragt, \xC3\xB6" "ffnet sich das Portal-Men\xC3\xBC "
        "f\xC3\xBCr diesen Spieler."});
+  page.settings.push_back(
+      {"portal_menu_take_off", "Take the Skylander off", "Skylander abnehmen",
+       "What opening the portal menu during play does.\n"
+       "Off: your Skylander stays on and the game pauses.\n"
+       "On: your Skylander comes off, as if you lifted the toy, and the game shows its own portal screen. "
+       "Closing the menu puts it back on.",
+       "Was beim \xC3\x96" "ffnen des Portal-Men\xC3\xBCs im Spiel passiert.\n"
+       "Aus: Dein Skylander bleibt auf dem Portal und das Spiel pausiert.\n"
+       "Ein: Dein Skylander kommt herunter, als h\xC3\xA4ttest du die Figur abgenommen, und das Spiel zeigt "
+       "seinen eigenen Portal-Bildschirm. Beim Schlie\xC3\x9F" "en des Men\xC3\xBCs kommt er wieder drauf."});
+  page.settings.push_back(
+      {"portal_menu_classic", "Classic menus", "Klassische Men\xC3\xBCs",
+       "How the portal menu, these settings and the other menus on F4 look.\n"
+       "Off: in the portal menu a column per element, and the chosen Skylander stands in a stone portal.\n"
+       "On: the earlier look, framed cards with names, one element at a time.",
+       "Wie das Portal-Men\xC3\xBC, diese Einstellungen und die anderen Men\xC3\xBCs unter F4 aussehen.\n"
+       "Aus: im Portal-Men\xC3\xBC eine Spalte je Element, der gew\xC3\xA4hlte Skylander steht in einem Steinportal.\n"
+       "Ein: die fr\xC3\xBChere Ansicht, gerahmte Karten mit Namen, ein Element nach dem anderen."});
   page.settings.push_back(
       {"portal_menu_owned_only", "Only my figures", "Nur eigene Figuren",
        "The portal menu lists only the figures you have a figure file for, in "
@@ -537,6 +558,7 @@ SettingsPage ControlsPage() {
       "Stellt den Skylander, den du vorher gespielt hast, wieder aufs Portal, ohne das "
       "Portal-Men\xC3\xBC zu \xC3\xB6" "ffnen; ein zweiter Druck tauscht zur\xC3\xBC" "ck (Tastatur: F2).",
       {{"back+x", "Back+X", "Back+X"}, {"", "Off", "Aus"}}));
+  skylanders::AddSwapWheelSettings(page);  // Core of Light #280
   page.settings.push_back(ButtonSetting(
       "player_menu_buttons", "Player menu", "Spieler-Men\xC3\xBC",
       "Opens the player menu: which controller plays as which player (keyboard: F9).",
@@ -549,7 +571,7 @@ SettingsPage ControlsPage() {
   page.settings.push_back(skylanders::PlayerMenuSetting());
   page.settings.push_back(ButtonSetting(
       "settings_menu_buttons", "Settings menu", "Einstellungsmen\xC3\xBC",
-      "Opens this menu (keyboard: F4).", "\xC3\x96" "ffnet dieses Men\xC3\xBC (Tastatur: F4).",
+      "Opens this menu (keyboard: F4). With Back+X, Quick swap has no button.", "\xC3\x96" "ffnet dieses Men\xC3\xBC (Tastatur: F4). Mit Back+X hat der Schnelltausch keine Taste.",
       {{"back+rb", "Back+RB", "Back+RB"}, {"back+x", "Back+X", "Back+X"}}));
   // No "Aus" here (it was until 2026-10-23): with it a controller could no longer open this
   // menu, nor its Erfolge or Spiel beenden.
@@ -607,13 +629,13 @@ std::vector<SettingsPage> BuildSettingsPages(std::function<void()> open_all_sett
                                      ControlsPage(), ExtrasPage(), skylanders::ModsPage("superchargers")};
   SettingsPage advanced{"Advanced", "Erweitert", {}};
   Setting all;
-  all.en = "All settings (developers, keyboard and mouse)";
-  all.de = "Alle Einstellungen (Entwickler, Tastatur und Maus)";
+  all.en = "All settings (for developers)";
+  all.de = "Alle Einstellungen (f\xC3\xBCr Entwickler)";
   all.help_en =
-      "The SDK's full list of every setting (F10). Its \"Save to config\" button rewrites the "
+      "The SDK's full list of every setting (F11). Its \"Save to config\" button rewrites the "
       "whole settings file and drops its comments; this menu saves only what you change.";
   all.help_de =
-      "Die vollst\xC3\xA4ndige Liste aller Einstellungen des SDK (F10). Sein \"Save to config\" "
+      "Die vollst\xC3\xA4ndige Liste aller Einstellungen des SDK (F11). Sein \"Save to config\" "
       "schreibt die ganze Einstellungsdatei neu und verwirft ihre Kommentare; dieses Men\xC3\xBC "
       "speichert nur, was du \xC3\xA4nderst.";
   all.action = std::move(open_all_settings);

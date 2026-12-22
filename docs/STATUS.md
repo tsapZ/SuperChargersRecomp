@@ -849,3 +849,15 @@ above and docs/roadmap.md.
 ## 2026-12-17: shared libraries
 
 - Much faster on Intel graphics before Arc (Direct3D 12); the Vulkan presenter keeps its pipeline between frames; the Native renderer uses its images again; hiding games in the portal menu with a trap or item on the portal no longer crashes
+
+## 2026-12-17: shared libraries
+
+- The portal menu shows this game's own figure pictures again when several games are installed; the log says when the graphics driver was lost with every renderer
+
+## 2026-12-18: shared libraries
+
+- Settings tidied up: the everyday rows first, a new run asks first; Trap Team shows a trap's villain bigger; Imaginators shows 18 more variants with their own picture
+
+## 2026-12-21: shared libraries
+
+- After a skipped movie the next one plays in full; the log says when a save is made or could not be made
