@@ -130,6 +130,8 @@ constexpr std::string_view kElementTexture = "textures@!ui!HealthHud_2015!Portra
 constexpr std::string_view kElementSuffix = "_HUD`tga,101.igz";
 constexpr char kCoinArchive[] = "juicedomain_permanent.pak";
 constexpr std::string_view kCoinTexture = "textures@!ui!AbilityShop_2015!coin_icon`tga,101.igz";
+// The Swappers' symbol (108x108, a gold S of two arrows on a dark hexagon), in permanent.pak too: the menu's small mark on them.
+constexpr std::string_view kSwapperTexture = "textures@!ui!Collections!SwapZoneSymbol`tga,101.igz";
 // The menu's element names (portal_menu.h's "element:<name>" keys).
 constexpr std::string_view kElements[] = {"magic", "earth", "water", "fire",  "tech",
                                           "undead", "life", "air",  "light", "dark"};
@@ -440,8 +442,8 @@ void IndexIcons(const IgaArchive& archive, IconMap& icons, const IgaArchive* tra
 }
 
 // The menu's symbols in `archive`: the element badges (kElementTexture + <Element> +
-// kElementSuffix) as "element:<element>" and the coin (kCoinTexture) as "ui:gold". Returns how
-// many it read.
+// kElementSuffix) as "element:<element>", the coin (kCoinTexture) as "ui:gold" and the Swappers' symbol as
+// "kind:swapper". Returns how many it read.
 int IndexArt(const IgaArchive& archive, IconMap& icons) {
   int count = 0;
   for (size_t i = 0; i < archive.size(); ++i) {
@@ -449,6 +451,8 @@ int IndexArt(const IgaArchive& archive, IconMap& icons) {
     std::string key;
     if (EndsWith(name, kCoinTexture)) {
       key = "ui:gold";
+    } else if (EndsWith(name, kSwapperTexture)) {
+      key = "kind:swapper";
     } else if (const size_t at = name.find(kTerrainTexture); at != std::string::npos) {
       const std::string kind = name.substr(at + kTerrainTexture.size());
       if (kind.rfind("Land`", 0) == 0) key = "vehicle:land";
