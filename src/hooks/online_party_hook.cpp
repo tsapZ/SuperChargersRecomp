@@ -31,7 +31,7 @@
 // is fine: the host's own load waits for every guest. So while a connected guest has not reported its level yet (sub_829D87D0, called by
 // CLoadLevelCompleteEvent), a level change (sub_82A26598: r3 the level manager, r4 the level's path; only it tells the guests) is put off and
 // made at the top of the first frame after that (sub_82B04B20 as the main loop's sub_82A0F628 calls it, its first call), at the latest after
-// kLongestHold: a guest whose loading never ends must not keep the host in a level.
+// LongestHold(): a guest whose loading never ends must not keep the host in a level.
 //
 // The packets themselves go through the kernel's sockets (rexglue-sdk, system_link_address and system_link_peers).
 
@@ -59,6 +59,12 @@ REXCVAR_DEFINE_STRING(online_party_folder, "", "Online",
                       "The story with a friend over the internet: the folder where the co-op add-on takes and puts the party's "
                       "description; empty: off. Set by the launcher");
 REXCVAR_DEFINE_BOOL(online_party_join, false, "Online", "With online_party_folder: this copy joins the friend's party. Set by the launcher");
+// The launcher (from 0.8.0-beta.6) looks for this name in the exe: only a game that has it is offered for two own copies.
+// The versions before could hang the guest at the first level.
+REXCVAR_DEFINE_INT32(online_party_hold, 240, "Online",
+                     "With online_party_folder: how many seconds the host's way to the next level waits at most for a guest who still "
+                     "loads")
+    .range(0, 600);
 
 REX_EXTERN(__imp__sub_82AE9FD8);  // a player has signed in (original)
 REX_EXTERN(__imp__sub_82B16170);  // may the own party be made (original)
@@ -153,7 +159,8 @@ void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
 }
 
 // The level change that waits for a guest. Game thread only.
-constexpr std::chrono::seconds kLongestHold{240};  // two copies on one PC: the guest took 132 s for the hub (2026-12-23)
+// Two copies on one PC: the guest took 132 s for the hub (2026-12-23), so the default is 240.
+std::chrono::seconds LongestHold() { return std::chrono::seconds(REXCVAR_GET(online_party_hold)); }
 constexpr std::chrono::seconds kHintEvery{5};  // each stays 6 s
 constexpr uint32_t kMainLoopCall = 0x82A0F648;  // where sub_82A0F628's first call returns to
 std::unordered_set<uint64_t> g_arrived;         // the connections of the guests that are in the host's level
@@ -242,7 +249,7 @@ REX_HOOK_RAW(sub_82B04B20) {
   if (!g_held_level.empty() && uint32_t(ctx.lr) == kMainLoopCall) {
     const auto waited = std::chrono::steady_clock::now() - g_held_since;
     const bool loads = GuestLoads(ctx, base);
-    if (!loads || waited > kLongestHold) {
+    if (!loads || waited > LongestHold()) {
       REXLOG_INFO("Online party: on to {} after {:.1f} s, {}", g_held_level, std::chrono::duration<double>(waited).count(),
                   loads ? "the guest still loads" : "no guest loads any more");
       MakeHeldChange(ctx, base);
