@@ -154,7 +154,7 @@ void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
 
 // The level change that waits for a guest. Game thread only.
 constexpr std::chrono::seconds kLongestHold{240};  // two copies on one PC: the guest took 132 s for the hub (2026-12-23)
-constexpr std::chrono::seconds kHintEvery{12};
+constexpr std::chrono::seconds kHintEvery{5};  // each stays 6 s
 constexpr uint32_t kMainLoopCall = 0x82A0F648;  // where sub_82A0F628's first call returns to
 std::unordered_set<uint64_t> g_arrived;         // the connections of the guests that are in the host's level
 std::string g_held_level;                       // the path, empty: none waits
@@ -164,7 +164,7 @@ std::chrono::steady_clock::time_point g_held_since{}, g_hint_at{};
 void ShowHoldHint() {
   g_hint_at = std::chrono::steady_clock::now();
   skylanders::PostPortalToast("Waiting for your friend to finish loading",
-                              reinterpret_cast<const char*>(u8"Warte, bis dein Mitspieler fertig geladen hat"));
+                              reinterpret_cast<const char*>(u8"Warte, bis dein Mitspieler fertig geladen hat"), 6.0f);
 }
 
 // The game's network: its list of connections, and whether this copy is the host (0: no network).
