@@ -64,6 +64,9 @@ std::string SoulGemOf(std::string_view path) {
 // Found 2026-11-17 in copies of the owner's saves before and after their first levels; the field names
 // from the game's meta objects (debug kit). Reads only.
 constexpr size_t kFinishedField = 2;
+// The same state's _storyModeLevelCompletions, how often the level was finished: a run on a save that has the level already
+// gets its reward too. Seen in the owner's saves: 1 in every finished level, 2 in the ones finished twice.
+constexpr size_t kCountField = 17;
 // The story levels the run spreads the locked Skylanders over (the zones' last path part).
 const std::vector<std::string> kStoryLevels = {
     "intro", "intro1", "nat1", "nat2", "nat3", "sky1", "sky2", "sky3", "quest1", "quest2", "quest3", "dark1",
@@ -122,7 +125,11 @@ const std::vector<std::string_view> kGemMovies = {
 // between two versions of the options file (the run's names, as the Soul Gem movies give them). Each reader
 // finds nothing in the other file.
 std::vector<std::string> SaveFinds(std::span<const uint8_t> before, std::span<const uint8_t> after) {
-  for (const std::string& zone : skylanders::portal::VvZonesFinished(before, after, kFinishedField)) {
+  std::vector<std::string> zones = skylanders::portal::VvZonesFinished(before, after, kFinishedField);
+  for (std::string& zone : skylanders::portal::VvZonesFinishedAgain(before, after, kCountField)) {
+    if (std::find(zones.begin(), zones.end(), zone) == zones.end()) zones.push_back(std::move(zone));
+  }
+  for (const std::string& zone : zones) {
     const bool story = std::find(kStoryLevels.begin(), kStoryLevels.end(), zone) != kStoryLevels.end() ||
                        std::find(kAlsoLevels.begin(), kAlsoLevels.end(), zone) != kAlsoLevels.end();
     REXLOG_INFO("Level finished (the save): {}{}", zone, story ? "" : " (not a story level)");

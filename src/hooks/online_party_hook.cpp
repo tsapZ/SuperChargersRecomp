@@ -24,13 +24,14 @@
 // loaded, neither reached the hub, and the guest crashed when the kit moved them on. The parties themselves are made as before, while
 // the save loads: a host whose party was made only in the hub turned the guest down (ConnectionStatus=1 after five packets each way).
 //
-// Two more hooks keep a guest from waiting for ever in a level change (2026-12-23, 3 of 4 runs with two copies). A guest that is still
-// loading the host's level when the host goes on to the next one reports that it is there (sub_82AFC858, CLoadLevelCompleteEvent), the host
-// sees the wrong level and sends it on. In between, for about half a second, the guest's channels are open and the host, already in the next
-// level, sends it its Skylander. The guest throws that away with the level it leaves, but the host has it noted as sent and never sends it
-// again, and the guest's level only goes on once every Skylander is there (sub_829D8948, the one of its friend has no object any more).
-// So the host closes its channels to a guest it sends on and forgets what it had sent there (both as the game does it for all guests at once
-// in its own level change, sub_825C1698), and opens them again when the guest reports the right level (sub_829D87D0).
+// The host's level change waits for a guest that is still loading (2026-12-23, runs with two copies). A guest joins while the host stands in
+// a level, and loads it. When the host goes on to the next level meanwhile, the guest first arrives in the level the host has left: for a
+// moment its channels are open, the host sends it its Skylander there, the guest throws that away with the level it leaves, and both then wait
+// for ever (sub_829D8948: every Skylander must be there; sending again got only the host on). A level change among players who are all there
+// is fine: the host's own load waits for every guest. So while a connected guest has not reported its level yet (sub_829D87D0, called by
+// CLoadLevelCompleteEvent), a level change (sub_82A26598: r3 the level manager, r4 the level's path; only it tells the guests) is put off and
+// made at the top of the first frame after that (sub_82B04B20 as the main loop's sub_82A0F628 calls it, its first call), at the latest after
+// LongestHold(): a guest whose loading never ends must not keep the host in a level.
 //
 // The packets themselves go through the kernel's sockets (rexglue-sdk, system_link_address and system_link_peers).
 
@@ -41,35 +42,39 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <unordered_map>
+#include <unordered_set>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/ppc/context.h>
+#include <rex/system/kernel_state.h>
 #include <rex/system/system_link.h>
 
 #include "dev/where.h"
+#include "portal_rex/portal_menu.h"
 
 REXCVAR_DEFINE_STRING(online_party_folder, "", "Online",
                       "The story with a friend over the internet: the folder where the co-op add-on takes and puts the party's "
                       "description; empty: off. Set by the launcher");
 REXCVAR_DEFINE_BOOL(online_party_join, false, "Online", "With online_party_folder: this copy joins the friend's party. Set by the launcher");
+// The launcher (from 0.8.0-beta.6) looks for this name in the exe: only a game that has it is offered for two own copies.
+// The versions before could hang the guest at the first level.
+REXCVAR_DEFINE_INT32(online_party_hold, 240, "Online",
+                     "With online_party_folder: how many seconds the host's way to the next level waits at most for a guest who still "
+                     "loads")
+    .range(0, 600);
 
 REX_EXTERN(__imp__sub_82AE9FD8);  // a player has signed in (original)
 REX_EXTERN(__imp__sub_82B16170);  // may the own party be made (original)
 REX_EXTERN(__imp__sub_8316ADE0);  // the LAN matchmaker publishes (original)
 REX_EXTERN(__imp__sub_82B16268);  // the party manager's update (original)
-REX_EXTERN(__imp__sub_82AFC858);  // a guest reports that it has loaded a level (original)
-REX_EXTERN(__imp__sub_829D87D0);  // ... and it is the host's: noted as arrived (original)
-REX_EXTERN(sub_824560B0);         // takes a lock for a scope (the object, the lock, 1)
-REX_EXTERN(sub_824561C8);         // ... and gives it back
-REX_EXTERN(sub_825DA780);         // a connection by its id, in the network's table
-REX_EXTERN(sub_825C4768);         // closes one channel of a connection
-REX_EXTERN(sub_825C4550);         // opens it
-REX_EXTERN(sub_825E23B8);         // swaps two entries of a list
-REX_EXTERN(sub_824AAAF0);         // releases an object
+REX_EXTERN(__imp__sub_829D87D0);  // a guest has loaded the host's level: noted as arrived (original)
+REX_EXTERN(__imp__sub_82A26598);  // goes to another level, with everybody (original)
+REX_EXTERN(__imp__sub_82B04B20);  // the first call of a frame (original)
+REX_EXTERN(sub_825C3318);         // how many connections the network has
+REX_EXTERN(sub_825C3328);         // ... and one of them
 REX_EXTERN(sub_82ADEDC0);         // CPartyManager::setEnabled
 REX_EXTERN(sub_831699F0);         // a published session's record by its number
 REX_EXTERN(sub_82AEAA08);         // a friend's description into the table
@@ -82,7 +87,7 @@ constexpr uint32_t kOwnAddress = 0x8377AC14;
 constexpr uint32_t kLoading = 0x837665A0;
 constexpr uint32_t kPartyManager = 0x83760004;
 constexpr uint32_t kReplication = 0x83760AE4;
-constexpr uint32_t kFirstLevelChannel = 3;  // 1 and 2 carry the events that stay open through a load
+constexpr size_t kLongestPath = 255;
 
 using Party = std::array<char, kPartySize>;
 
@@ -153,108 +158,106 @@ void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
   }
 }
 
-// The channels the host closed to a guest, by the connection's id, until the guest is there. Game thread only.
-std::unordered_map<uint64_t, uint32_t> g_closed;
-bool g_arrived = false;
+// The level change that waits for a guest. Game thread only.
+// Two copies on one PC: the guest took 132 s for the hub (2026-12-23), so the default is 240.
+std::chrono::seconds LongestHold() { return std::chrono::seconds(REXCVAR_GET(online_party_hold)); }
+constexpr std::chrono::seconds kHintEvery{5};  // each stays 6 s
+constexpr uint32_t kMainLoopCall = 0x82A0F648;  // where sub_82A0F628's first call returns to
+std::unordered_set<uint64_t> g_arrived;         // the connections of the guests that are in the host's level
+std::string g_held_level;                       // the path, empty: none waits
+uint32_t g_held_manager = 0;
+std::chrono::steady_clock::time_point g_held_since{}, g_hint_at{};
 
-// `work` with the connection's object (r3 of the game's calls), under the network's own lock.
-template <typename Work>
-void WithConnection(PPCContext& __restrict ctx, uint8_t* base, uint64_t id, const Work& work) {
-  const uint32_t replication = Load(base, kReplication), peer = Load(base, replication ? replication + 20 : 0);
-  if (!peer || !Load(base, peer + 20)) return;
+void ShowHoldHint() {
+  g_hint_at = std::chrono::steady_clock::now();
+  skylanders::PostPortalToast("Waiting for your friend to finish loading",
+                              reinterpret_cast<const char*>(u8"Warte, bis dein Mitspieler fertig geladen hat"), 6.0f);
+}
+
+// The game's network: its list of connections, and whether this copy is the host (0: no network).
+uint32_t Network(const uint8_t* base) {
+  const uint32_t replication = Load(base, kReplication);
+  return replication ? Load(base, replication + 20) : 0;
+}
+
+// Is a guest connected that is not in the host's level yet?
+bool GuestLoads(PPCContext& __restrict ctx, uint8_t* base) {
+  const uint32_t network = Network(base);
+  if (!network || !base[network + 8] || !Load(base, network + 20)) return false;
   const PPCContext before = ctx;
   ctx.r1.u32 -= 0x100;
-  const uint32_t key = ctx.r1.u32 + 0x80, found = ctx.r1.u32 + 0x90, lock = ctx.r1.u32 + 0xA0;
-  ctx.r3.u64 = lock;
-  ctx.r4.u64 = Load(base, peer + 136);
-  ctx.r5.u64 = 1;
-  sub_824560B0(ctx, base);
-  rex::memory::store_and_swap<uint64_t>(base + key, id);
-  rex::memory::store_and_swap<uint32_t>(base + found, 0);
-  ctx.r3.u64 = Load(base, peer + 20);
-  ctx.r4.u64 = key;
-  ctx.r5.u64 = found;
-  sub_825DA780(ctx, base);
-  if (const uint32_t connection = Load(base, found)) {
-    work(connection);
-    ctx.r3.u64 = connection;
-    sub_824AAAF0(ctx, base);
+  ctx.r3.u64 = network;
+  sub_825C3318(ctx, base);
+  const uint32_t guests = ctx.r3.u32;
+  bool loads = false;
+  for (uint32_t i = 0; i < guests && i < 8 && !loads; ++i) {
+    ctx.r3.u64 = network;
+    ctx.r4.u64 = i;
+    sub_825C3328(ctx, base);
+    if (const uint32_t connection = ctx.r3.u32) {
+      loads = !g_arrived.contains(rex::memory::load_and_swap<uint64_t>(base + connection + 16));
+    }
   }
-  ctx.r3.u64 = lock;
-  sub_824561C8(ctx, base);
   ctx = before;
+  return loads;
 }
 
-void CloseLevelChannels(PPCContext& __restrict ctx, uint8_t* base, uint64_t id) {
-  WithConnection(ctx, base, id, [&](uint32_t connection) {
-    const uint32_t open = Load(base, connection + 44) & ~((1u << kFirstLevelChannel) - 1);
-    if (!open) return;
-    g_closed[id] |= open;
-    for (uint32_t channel = kFirstLevelChannel; channel < 32; ++channel) {
-      if (!(open >> channel & 1)) continue;
-      ctx.r3.u64 = connection;
-      ctx.r4.u64 = channel;
-      sub_825C4768(ctx, base);
-    }
-    // What was sent there: the list at +32 (count, then the entries at +40), each with its object at +8 and that one's channel at +40.
-    uint32_t forgotten = 0;
-    for (uint32_t i = 0; i < Load(base, connection + 32);) {
-      const uint32_t entry = Load(base, Load(base, connection + 40) + 4 * i), object = Load(base, entry ? entry + 8 : 0);
-      const uint32_t channel = object ? base[object + 40] : 0;
-      if (channel >= 32 || !(open >> channel & 1)) {
-        ++i;
-        continue;
-      }
-      const uint32_t last = Load(base, connection + 32) - 1;
-      if (i != last) {
-        ctx.r3.u64 = connection + 32;
-        ctx.r4.u64 = i;
-        ctx.r5.u64 = last;
-        sub_825E23B8(ctx, base);
-      }
-      rex::memory::store_and_swap<uint32_t>(base + connection + 32, last);
-      ctx.r3.u64 = Load(base, Load(base, connection + 40) + 4 * last);
-      sub_824AAAF0(ctx, base);
-      ++forgotten;
-    }
-    REXLOG_INFO("Online party: a guest came into the level the host has left, it is sent on ({} things will be sent again)", forgotten);
-  });
-}
-
-void OpenLevelChannels(PPCContext& __restrict ctx, uint8_t* base, uint64_t id) {
-  const auto closed = g_closed.find(id);
-  if (closed == g_closed.end()) return;
-  const uint32_t channels = closed->second;
-  g_closed.erase(closed);
-  WithConnection(ctx, base, id, [&](uint32_t connection) {
-    for (uint32_t channel = kFirstLevelChannel; channel < 32; ++channel) {
-      if (!(channels >> channel & 1)) continue;
-      ctx.r3.u64 = connection;
-      ctx.r4.u64 = channel;
-      ctx.r5.u64 = 1;
-      ctx.r6.u64 = 1;
-      sub_825C4550(ctx, base);
-    }
-  });
-}
-
-uint64_t ConnectionId(const uint8_t* base, uint32_t connection) {
-  return connection ? rex::memory::load_and_swap<uint64_t>(base + connection + 16) : 0;
+// The level change as the game asked for it, with the path in memory of our own (the game copies it).
+void MakeHeldChange(PPCContext& __restrict ctx, uint8_t* base) {
+  static uint32_t text = 0;
+  auto* memory = rex::system::kernel_state() ? rex::system::kernel_memory() : nullptr;
+  if (!text && memory) text = memory->SystemHeapAlloc(kLongestPath + 1);
+  if (!text) return;
+  std::memcpy(base + text, g_held_level.c_str(), g_held_level.size() + 1);
+  g_held_level.clear();
+  g_arrived.clear();
+  const PPCContext before = ctx;
+  ctx.r1.u32 -= 0x100;
+  ctx.r3.u64 = g_held_manager;
+  ctx.r4.u64 = text;
+  __imp__sub_82A26598(ctx, base);
+  ctx = before;
 }
 
 }  // namespace
 
 REX_HOOK_RAW(sub_829D87D0) {
-  g_arrived = true;
-  if (Enabled()) OpenLevelChannels(ctx, base, ConnectionId(base, ctx.r4.u32));
+  if (Enabled() && ctx.r4.u32) g_arrived.insert(rex::memory::load_and_swap<uint64_t>(base + ctx.r4.u32 + 16));
   __imp__sub_829D87D0(ctx, base);
 }
 
-REX_HOOK_RAW(sub_82AFC858) {
-  const uint64_t guest = Enabled() ? ConnectionId(base, ctx.r4.u32) : 0;
-  g_arrived = false;
-  __imp__sub_82AFC858(ctx, base);
-  if (!g_arrived && guest) CloseLevelChannels(ctx, base, guest);
+REX_HOOK_RAW(sub_82A26598) {
+  if (Enabled() && ctx.r4.u32 && GuestLoads(ctx, base)) {
+    const std::string level(reinterpret_cast<const char*>(base + ctx.r4.u32),
+                            strnlen(reinterpret_cast<const char*>(base + ctx.r4.u32), kLongestPath));
+    if (g_held_level.empty()) {
+      g_held_since = std::chrono::steady_clock::now();
+      REXLOG_INFO("Online party: the way to {} waits, a guest is still loading", level);
+      ShowHoldHint();
+    }
+    g_held_level = level;  // asked again meanwhile: the last one counts
+    g_held_manager = ctx.r3.u32;
+    ctx.r3.u64 = 0;
+    return;
+  }
+  g_held_level.clear();
+  g_arrived.clear();  // every guest reports the new level
+  __imp__sub_82A26598(ctx, base);
+}
+
+REX_HOOK_RAW(sub_82B04B20) {
+  if (!g_held_level.empty() && uint32_t(ctx.lr) == kMainLoopCall) {
+    const auto waited = std::chrono::steady_clock::now() - g_held_since;
+    const bool loads = GuestLoads(ctx, base);
+    if (!loads || waited > LongestHold()) {
+      REXLOG_INFO("Online party: on to {} after {:.1f} s, {}", g_held_level, std::chrono::duration<double>(waited).count(),
+                  loads ? "the guest still loads" : "no guest loads any more");
+      MakeHeldChange(ctx, base);
+    } else if (std::chrono::steady_clock::now() - g_hint_at > kHintEvery) {
+      ShowHoldHint();
+    }
+  }
+  __imp__sub_82B04B20(ctx, base);
 }
 
 REX_HOOK_RAW(sub_82AE9FD8) {
