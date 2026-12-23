@@ -59,9 +59,10 @@ REXCVAR_DEFINE_STRING(online_party_folder, "", "Online",
                       "The story with a friend over the internet: the folder where the co-op add-on takes and puts the party's "
                       "description; empty: off. Set by the launcher");
 REXCVAR_DEFINE_BOOL(online_party_join, false, "Online", "With online_party_folder: this copy joins the friend's party. Set by the launcher");
-// The launcher (from 0.8.0-beta.6) looks for this name in the exe: only a game that has it is offered for two own copies.
-// The versions before could hang the guest at the first level.
-REXCVAR_DEFINE_INT32(online_party_hold, 240, "Online",
+// The launcher (Core of Light 0.8.0-beta.6 on) offers "own copies" when the program knows an option called
+// "online_party" + "_hold". Under this name it does not: in 1 of 2 test runs the guest stayed on the loading
+// screen of the next level (2026-12-23). Give it the old name back once that is fixed.
+REXCVAR_DEFINE_INT32(online_party_wait, 240, "Online",
                      "With online_party_folder: how many seconds the host's way to the next level waits at most for a guest who still "
                      "loads")
     .range(0, 600);
@@ -160,7 +161,7 @@ void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
 
 // The level change that waits for a guest. Game thread only.
 // Two copies on one PC: the guest took 132 s for the hub (2026-12-23), so the default is 240.
-std::chrono::seconds LongestHold() { return std::chrono::seconds(REXCVAR_GET(online_party_hold)); }
+std::chrono::seconds LongestHold() { return std::chrono::seconds(REXCVAR_GET(online_party_wait)); }
 constexpr std::chrono::seconds kHintEvery{5};  // each stays 6 s
 constexpr uint32_t kMainLoopCall = 0x82A0F648;  // where sub_82A0F628's first call returns to
 std::unordered_set<uint64_t> g_arrived;         // the connections of the guests that are in the host's level
