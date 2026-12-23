@@ -861,3 +861,11 @@ above and docs/roadmap.md.
 ## 2026-12-21: shared libraries
 
 - After a skipped movie the next one plays in full; the log says when a save is made or could not be made
+
+## 2026-12-22: shared libraries
+
+- Online co-op: a friend's own figures show their own level and gold, and up to 1024 of them are listed
+
+## 2026-12-22: shared libraries
+
+- New look for the portal menu and the F4 menus; a swap wheel; left and right click attack; a magic item can be chosen when the game asks for a Skylander
