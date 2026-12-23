@@ -251,10 +251,10 @@ REX_HOOK_RAW(sub_829D87D0) {
 }
 
 REX_HOOK_RAW(sub_82AFC858) {
-  const uint64_t guest = ConnectionId(base, ctx.r4.u32);
+  const uint64_t guest = Enabled() ? ConnectionId(base, ctx.r4.u32) : 0;
   g_arrived = false;
   __imp__sub_82AFC858(ctx, base);
-  if (Enabled() && !g_arrived && guest) CloseLevelChannels(ctx, base, guest);
+  if (!g_arrived && guest) CloseLevelChannels(ctx, base, guest);
 }
 
 REX_HOOK_RAW(sub_82AE9FD8) {
