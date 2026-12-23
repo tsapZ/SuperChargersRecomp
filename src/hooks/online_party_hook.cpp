@@ -24,6 +24,14 @@
 // loaded, neither reached the hub, and the guest crashed when the kit moved them on. The parties themselves are made as before, while
 // the save loads: a host whose party was made only in the hub turned the guest down (ConnectionStatus=1 after five packets each way).
 //
+// Two more hooks keep a guest from waiting for ever in a level change (2026-12-23, 3 of 4 runs with two copies). A guest that is still
+// loading the host's level when the host goes on to the next one reports that it is there (sub_82AFC858, CLoadLevelCompleteEvent), the host
+// sees the wrong level and sends it on. In between, for about half a second, the guest's channels are open and the host, already in the next
+// level, sends it its Skylander. The guest throws that away with the level it leaves, but the host has it noted as sent and never sends it
+// again, and the guest's level only goes on once every Skylander is there (sub_829D8948, the one of its friend has no object any more).
+// So the host closes its channels to a guest it sends on and forgets what it had sent there (both as the game does it for all guests at once
+// in its own level change, sub_825C1698), and opens them again when the guest reports the right level (sub_829D87D0).
+//
 // The packets themselves go through the kernel's sockets (rexglue-sdk, system_link_address and system_link_peers).
 
 #include <array>
@@ -33,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unordered_map>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -52,6 +61,15 @@ REX_EXTERN(__imp__sub_82AE9FD8);  // a player has signed in (original)
 REX_EXTERN(__imp__sub_82B16170);  // may the own party be made (original)
 REX_EXTERN(__imp__sub_8316ADE0);  // the LAN matchmaker publishes (original)
 REX_EXTERN(__imp__sub_82B16268);  // the party manager's update (original)
+REX_EXTERN(__imp__sub_82AFC858);  // a guest reports that it has loaded a level (original)
+REX_EXTERN(__imp__sub_829D87D0);  // ... and it is the host's: noted as arrived (original)
+REX_EXTERN(sub_824560B0);         // takes a lock for a scope (the object, the lock, 1)
+REX_EXTERN(sub_824561C8);         // ... and gives it back
+REX_EXTERN(sub_825DA780);         // a connection by its id, in the network's table
+REX_EXTERN(sub_825C4768);         // closes one channel of a connection
+REX_EXTERN(sub_825C4550);         // opens it
+REX_EXTERN(sub_825E23B8);         // swaps two entries of a list
+REX_EXTERN(sub_824AAAF0);         // releases an object
 REX_EXTERN(sub_82ADEDC0);         // CPartyManager::setEnabled
 REX_EXTERN(sub_831699F0);         // a published session's record by its number
 REX_EXTERN(sub_82AEAA08);         // a friend's description into the table
@@ -63,6 +81,8 @@ constexpr uint32_t kPartySize = 332;
 constexpr uint32_t kOwnAddress = 0x8377AC14;
 constexpr uint32_t kLoading = 0x837665A0;
 constexpr uint32_t kPartyManager = 0x83760004;
+constexpr uint32_t kReplication = 0x83760AE4;
+constexpr uint32_t kFirstLevelChannel = 3;  // 1 and 2 carry the events that stay open through a load
 
 using Party = std::array<char, kPartySize>;
 
@@ -133,7 +153,109 @@ void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
   }
 }
 
+// The channels the host closed to a guest, by the connection's id, until the guest is there. Game thread only.
+std::unordered_map<uint64_t, uint32_t> g_closed;
+bool g_arrived = false;
+
+// `work` with the connection's object (r3 of the game's calls), under the network's own lock.
+template <typename Work>
+void WithConnection(PPCContext& __restrict ctx, uint8_t* base, uint64_t id, const Work& work) {
+  const uint32_t replication = Load(base, kReplication), peer = Load(base, replication ? replication + 20 : 0);
+  if (!peer || !Load(base, peer + 20)) return;
+  const PPCContext before = ctx;
+  ctx.r1.u32 -= 0x100;
+  const uint32_t key = ctx.r1.u32 + 0x80, found = ctx.r1.u32 + 0x90, lock = ctx.r1.u32 + 0xA0;
+  ctx.r3.u64 = lock;
+  ctx.r4.u64 = Load(base, peer + 136);
+  ctx.r5.u64 = 1;
+  sub_824560B0(ctx, base);
+  rex::memory::store_and_swap<uint64_t>(base + key, id);
+  rex::memory::store_and_swap<uint32_t>(base + found, 0);
+  ctx.r3.u64 = Load(base, peer + 20);
+  ctx.r4.u64 = key;
+  ctx.r5.u64 = found;
+  sub_825DA780(ctx, base);
+  if (const uint32_t connection = Load(base, found)) {
+    work(connection);
+    ctx.r3.u64 = connection;
+    sub_824AAAF0(ctx, base);
+  }
+  ctx.r3.u64 = lock;
+  sub_824561C8(ctx, base);
+  ctx = before;
+}
+
+void CloseLevelChannels(PPCContext& __restrict ctx, uint8_t* base, uint64_t id) {
+  WithConnection(ctx, base, id, [&](uint32_t connection) {
+    const uint32_t open = Load(base, connection + 44) & ~((1u << kFirstLevelChannel) - 1);
+    if (!open) return;
+    g_closed[id] |= open;
+    for (uint32_t channel = kFirstLevelChannel; channel < 32; ++channel) {
+      if (!(open >> channel & 1)) continue;
+      ctx.r3.u64 = connection;
+      ctx.r4.u64 = channel;
+      sub_825C4768(ctx, base);
+    }
+    // What was sent there: the list at +32 (count, then the entries at +40), each with its object at +8 and that one's channel at +40.
+    uint32_t forgotten = 0;
+    for (uint32_t i = 0; i < Load(base, connection + 32);) {
+      const uint32_t entry = Load(base, Load(base, connection + 40) + 4 * i), object = Load(base, entry ? entry + 8 : 0);
+      const uint32_t channel = object ? base[object + 40] : 0;
+      if (channel >= 32 || !(open >> channel & 1)) {
+        ++i;
+        continue;
+      }
+      const uint32_t last = Load(base, connection + 32) - 1;
+      if (i != last) {
+        ctx.r3.u64 = connection + 32;
+        ctx.r4.u64 = i;
+        ctx.r5.u64 = last;
+        sub_825E23B8(ctx, base);
+      }
+      rex::memory::store_and_swap<uint32_t>(base + connection + 32, last);
+      ctx.r3.u64 = Load(base, Load(base, connection + 40) + 4 * last);
+      sub_824AAAF0(ctx, base);
+      ++forgotten;
+    }
+    REXLOG_INFO("Online party: a guest came into the level the host has left, it is sent on ({} things will be sent again)", forgotten);
+  });
+}
+
+void OpenLevelChannels(PPCContext& __restrict ctx, uint8_t* base, uint64_t id) {
+  const auto closed = g_closed.find(id);
+  if (closed == g_closed.end()) return;
+  const uint32_t channels = closed->second;
+  g_closed.erase(closed);
+  WithConnection(ctx, base, id, [&](uint32_t connection) {
+    for (uint32_t channel = kFirstLevelChannel; channel < 32; ++channel) {
+      if (!(channels >> channel & 1)) continue;
+      ctx.r3.u64 = connection;
+      ctx.r4.u64 = channel;
+      ctx.r5.u64 = 1;
+      ctx.r6.u64 = 1;
+      sub_825C4550(ctx, base);
+    }
+  });
+}
+
+uint64_t ConnectionId(const uint8_t* base, uint32_t connection) {
+  return connection ? rex::memory::load_and_swap<uint64_t>(base + connection + 16) : 0;
+}
+
 }  // namespace
+
+REX_HOOK_RAW(sub_829D87D0) {
+  g_arrived = true;
+  if (Enabled()) OpenLevelChannels(ctx, base, ConnectionId(base, ctx.r4.u32));
+  __imp__sub_829D87D0(ctx, base);
+}
+
+REX_HOOK_RAW(sub_82AFC858) {
+  const uint64_t guest = ConnectionId(base, ctx.r4.u32);
+  g_arrived = false;
+  __imp__sub_82AFC858(ctx, base);
+  if (Enabled() && !g_arrived && guest) CloseLevelChannels(ctx, base, guest);
+}
 
 REX_HOOK_RAW(sub_82AE9FD8) {
   const uint32_t manager = ctx.r3.u32;
