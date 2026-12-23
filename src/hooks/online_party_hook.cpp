@@ -153,12 +153,19 @@ void JoinFriend(PPCContext& __restrict ctx, uint8_t* base, uint32_t party) {
 }
 
 // The level change that waits for a guest. Game thread only.
-constexpr std::chrono::seconds kLongestHold{60};
+constexpr std::chrono::seconds kLongestHold{240};  // two copies on one PC: the guest took 132 s for the hub (2026-12-23)
+constexpr std::chrono::seconds kHintEvery{12};
 constexpr uint32_t kMainLoopCall = 0x82A0F648;  // where sub_82A0F628's first call returns to
 std::unordered_set<uint64_t> g_arrived;         // the connections of the guests that are in the host's level
 std::string g_held_level;                       // the path, empty: none waits
 uint32_t g_held_manager = 0;
-std::chrono::steady_clock::time_point g_held_since{};
+std::chrono::steady_clock::time_point g_held_since{}, g_hint_at{};
+
+void ShowHoldHint() {
+  g_hint_at = std::chrono::steady_clock::now();
+  skylanders::PostPortalToast("Waiting for your friend to finish loading",
+                              reinterpret_cast<const char*>(u8"Warte, bis dein Mitspieler fertig geladen hat"));
+}
 
 // The game's network: its list of connections, and whether this copy is the host (0: no network).
 uint32_t Network(const uint8_t* base) {
@@ -219,8 +226,7 @@ REX_HOOK_RAW(sub_82A26598) {
     if (g_held_level.empty()) {
       g_held_since = std::chrono::steady_clock::now();
       REXLOG_INFO("Online party: the way to {} waits, a guest is still loading", level);
-      skylanders::PostPortalToast("Waiting for your friend to finish loading",
-                                  reinterpret_cast<const char*>(u8"Warte, bis dein Mitspieler fertig geladen hat"));
+      ShowHoldHint();
     }
     g_held_level = level;  // asked again meanwhile: the last one counts
     g_held_manager = ctx.r3.u32;
@@ -240,6 +246,8 @@ REX_HOOK_RAW(sub_82B04B20) {
       REXLOG_INFO("Online party: on to {} after {:.1f} s, {}", g_held_level, std::chrono::duration<double>(waited).count(),
                   loads ? "the guest still loads" : "no guest loads any more");
       MakeHeldChange(ctx, base);
+    } else if (std::chrono::steady_clock::now() - g_hint_at > kHintEvery) {
+      ShowHoldHint();
     }
   }
   __imp__sub_82B04B20(ctx, base);
