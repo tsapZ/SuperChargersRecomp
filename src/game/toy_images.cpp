@@ -90,6 +90,7 @@
 #include "alchemy/igz_file.h"
 #include "portal/centred_picture.h"
 #include "portal/figure_catalog.h"
+#include "portal/soul_gem_frame.h"
 #include "portal_rex/menu_draw.h"
 #include "portal_rex/portal_menu.h"
 
@@ -132,6 +133,15 @@ constexpr char kCoinArchive[] = "juicedomain_permanent.pak";
 constexpr std::string_view kCoinTexture = "textures@!ui!AbilityShop_2015!coin_icon`tga,101.igz";
 // The Swappers' symbol (108x108, a gold S of two arrows on a dark hexagon), in permanent.pak too: the menu's small mark on them.
 constexpr std::string_view kSwapperTexture = "textures@!ui!Collections!SwapZoneSymbol`tga,101.igz";
+// The frame of a Soul Gem for the shop page of a run (portal_rex/run_shop_look.h), as art "soulgem:frame", read when it asks:
+// the rim of the objective symbol, a gem with a violet swirl, "textures/GuiStandard_diffuse,textures@!ui!Objectives!
+// SoulGem_ObjectiveIcon`tga,101.igz" in permanent.pak (68x68), whose middle is opened (portal/soul_gem_frame.h). The gold one of
+// the story scroll (soulgemicon_Gold) has the words PLACE HOLDER across its rim. The gems have no pictures of their own here:
+// the figure's collection icon goes into the frame. Found by the archives' file names, 2026-12-24.
+constexpr char kSoulGemArchive[] = "permanent.pak";
+constexpr std::string_view kSoulGemTexture = "textures@!ui!Objectives!SoulGem_ObjectiveIcon`tga,101.igz";
+// How far the gem reaches in it, of its half width: up to the dark blue edge inside the gold rim.
+constexpr float kSoulGemHole = 0.62f;
 // The menu's element names (portal_menu.h's "element:<name>" keys).
 constexpr std::string_view kElements[] = {"magic", "earth", "water", "fire",  "tech",
                                           "undead", "life", "air",  "light", "dark"};
@@ -193,6 +203,7 @@ std::unordered_map<uint16_t, Toy> g_toys;                                    // 
 std::unordered_map<std::string, std::shared_ptr<const FigureImage>> g_icons;  // by material
 std::unordered_map<uint32_t, std::string> g_names_de;  // by id << 16 | catalog variant
 bool g_ready = false;
+std::shared_ptr<const FigureImage> g_soul_gem_frame;  // read when the shop page asks
 
 // The collection material a handle names, or empty.
 std::string CollectionMaterial(const IgzFile& igz, uint32_t handle) {
@@ -507,6 +518,20 @@ int IndexItemPictures(const std::filesystem::path& archives, IconMap& icons) {
   return count;
 }
 
+// Reads the Soul Gem's frame, for g_soul_gem_frame.
+void ReadSoulGemFrame(std::filesystem::path rom) {
+  auto archive = IgaArchive::Open(rom / "archives" / kSoulGemArchive);
+  std::shared_ptr<const FigureImage> frame;
+  for (size_t i = 0; archive && !frame && i < archive->size(); ++i) {
+    if (!EndsWith(archive->name(i), kSoulGemTexture)) continue;
+    if (auto picture = ReadPicture(*archive, i)) frame = skylanders::portal::SoulGemFrame(*picture, kSoulGemHole);
+    break;
+  }
+  REXLOG_INFO("Toy images: Soul Gem frame {}", frame ? "read" : "missing");
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_soul_gem_frame = std::move(frame);
+}
+
 void Load(std::filesystem::path rom) {
   const auto start = Clock::now();
   auto toydata = IgaArchive::Open(rom / "archives" / kToyDataArchive);
@@ -616,7 +641,14 @@ void InstallToyImages(const std::filesystem::path& rom_dir) {
       [](uint16_t id, uint16_t variant) { return Lookup(id, variant); });
   skylanders::SetFigureTraitProvider([](uint16_t id, uint16_t) { return Terrain(id); });
   skylanders::SetFigureNameProvider(GermanName);
-  skylanders::SetArtImageProvider([](const std::string& key) -> std::shared_ptr<const FigureImage> {
+  skylanders::SetArtImageProvider([rom_dir](const std::string& key) -> std::shared_ptr<const FigureImage> {
+    if (key.starts_with("soulgem:")) {
+      // Only a run's shop page asks for it.
+      static std::once_flag asked;
+      std::call_once(asked, [&] { std::thread(ReadSoulGemFrame, rom_dir).detach(); });
+      std::lock_guard<std::mutex> lock(g_mutex);
+      return key == "soulgem:frame" ? g_soul_gem_frame : nullptr;
+    }
     if (auto hat = HatPicture(key)) return hat;  // "hat:<number>" (hats.cpp)
     if (key.starts_with("upgrade:")) return UpgradeImage(key);  // toy_upgrades.cpp
     std::lock_guard<std::mutex> lock(g_mutex);
