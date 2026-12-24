@@ -65,25 +65,20 @@ the figures on the emulated portal, A marks one to take off, Continue takes them
 
 `portal_rex/settings_menu.cpp` draws the menu; `src/settings_pages.cpp` describes its pages:
 
-- **Graphics:** preset (As on the console: 1x without sharpening, 30 FPS, #72; Performance: scale 1 + FSR, no native 3D picture; Quality: scale 2 + Automatic sharpening + native
-  3D picture; Best: scale 3, the same),
-  internal resolution (`resolution_scale`), the native 3D picture (`scene_size`, on),
-  sharpening (`present_effect`, Automatic: CAS, FSR 1 when enlarging) and its strength (`present_cas_additional_sharpness`), smooth
-  gradients (`present_dither`, on), texture filtering (`anisotropic_override`), HD textures on or off (`hd_textures`, with a pack installed), the game's own
-  edge smoothing kept sharp (`fxaa_follow_resolution_scale`), extra edge smoothing
-  (`swap_post_effect`), glow (`bloom_strength`), motion blur (`motion_blur_strength`),
+- **Graphics:** preset (As on the console: 1x without sharpening, 30 FPS, #72; Performance: scale 1 + FSR, base resolution Original; Quality: scale 2 + Automatic sharpening + base resolution Full; Best: scale 3, the same),
+  resolution (`resolution_scale`), the base resolution (`scene_size`, Full),
+  sharpening (`present_effect`, Automatic: CAS, FSR 1 when enlarging) and its strength (`present_cas_additional_sharpness`), smooth sky and fog (`present_dither`, on), distance sharpness (`anisotropic_override`), HD textures on or off (`hd_textures`, with a pack installed), crisp edges (`fxaa_follow_resolution_scale`), extra smooth edges (`swap_post_effect`), glow (`bloom_strength`), motion blur (`motion_blur_strength`),
   fullscreen, the screen it opens on (`monitor`), window size.
 - **Frame rate:** 60 FPS and more (`present_interval`), frame rate limit (`frame_rate_limit`),
-  VSync, render path, graphics card, graphics interface (D3D12 or Vulkan).
+  VSync, graphics accuracy, graphics card, DirectX or Vulkan (`gpu_backend`).
 - **Game:** language (automatic and what the disc has: English and German, Spanish and Italian,
-  French and Dutch, or Swedish, Norwegian, Danish and Finnish), skip the logo movies, skip the opening movie, the figure intro ("Short":
+  French and Dutch, or Swedish, Norwegian, Danish and Finnish), skip logos, skip intro movie, the figure intro ("Short":
   `figure_intro_seconds`), achievements, quit and restart the game.
-- **Portal:** virtual / both / USB / none (`portal_mode`), the portal menu opening by itself, only my
-  figures, later games' figures, the player menu.
+- **Portal:** virtual / both / USB / none (`portal_mode`), open menu automatically, show show only my figures, figures from later games, the player menu.
 - **Controls:** the menu buttons, each with a few choices that don't clash, keyboard and mouse,
   which player the keyboard is; the info panel shows the buttons on the game's own controller
   picture.
-- **Extras:** no health loss (`cheat_no_health_loss`, off; a cheat: achievements don't
+- **Extras:** invincible (`cheat_no_health_loss`, off; a cheat: achievements don't
   unlock while it's on; the game's own god mode, only the players' Skylanders are spared).
 - **Keyboard, Controller:** the keyboard's key for each controller button; what each controller
   button does in the game (`pad_map_a` ... `pad_map_rs`, e.g. a shoulder button doing B's job) and
