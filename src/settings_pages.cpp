@@ -632,6 +632,7 @@ SettingsPage ExtrasPage() {
        "Gebiet ihres."}));
   page.settings.push_back(skylanders::GoldMultiplierCheatSetting());
   page.settings.push_back(skylanders::XpMultiplierCheatSetting());
+  page.settings.push_back(skylanders::GearbitMultiplierCheatSetting());
   return page;
 }
 

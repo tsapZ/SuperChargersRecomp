@@ -103,6 +103,7 @@ which card you have.
 | **Elemental power everywhere** | On / **Off** | Your Skylanders get their element's bonus in every area, as if each area were theirs.<br>While this is on, achievements don't unlock (unless Cheats pause achievements is off). |
 | **Gold multiplier** | **Off** / x2 / x3 / x5 / x10 | Gold your Skylanders pick up counts this many times. The game saves it to the figure like any gold it earns, up to its limit of 65000.<br>While this is on, achievements don't unlock (unless Cheats pause achievements is off). |
 | **XP multiplier** | **Off** / x2 / x3 / x5 / x10 | XP your Skylanders pick up counts this many times, so they level up faster. The game saves the levels to the figure.<br>While this is on, achievements don't unlock (unless Cheats pause achievements is off). |
+| **Gearbit multiplier** | **Off** / x2 / x3 / x5 / x10 | Gearbits you pick up count this many times. What you win, buy or get back stays as it is. The game keeps them in its save. In a Soul Gem or Nuzlocke run this stays off.<br>While this is on, achievements don't unlock (unless Cheats pause achievements is off). |
 
 ## More
 
