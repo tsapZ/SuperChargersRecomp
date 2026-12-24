@@ -95,7 +95,7 @@ which card you have.
 
 | Setting | Choices (**bold** = how it starts) | What it does |
 |---|---|---|
-| **Show cheats** | **On** / Off | Off takes every cheat off this page and switches them off; achievements unlock as usual again. The page leaves them out from the next time the menu opens. |
+| **Show cheats** | **On** / Off | Off takes every cheat off this page and switches them off; achievements unlock as usual again. |
 | **Cheats pause achievements** | **On** / Off | On, achievements don't unlock while a cheat is on. Off, they unlock with cheats on too; they are only on this PC either way. |
 | **No health loss** | On / **Off** | Your Skylanders don't lose health when they get hit. Enemies still do.<br>While this is on, achievements don't unlock (unless Cheats pause achievements is off). |
 | **Full gold** | On / **Off** | Every Skylander you put on the portal comes with full gold (65000) and keeps it like gold it earned. Its backups (portal menu &gt; details &gt; Y) still have the old amount.<br>While this is on, achievements don't unlock (unless Cheats pause achievements is off). |
