@@ -74,7 +74,7 @@ the figures on the emulated portal, A marks one to take off, Continue takes them
 - **Game:** language (automatic and what the disc has: English and German, Spanish and Italian,
   French and Dutch, or Swedish, Norwegian, Danish and Finnish), skip logos, skip intro movie, the figure intro ("Short":
   `figure_intro_seconds`), achievements, quit and restart the game.
-- **Portal:** virtual / both / USB / none (`portal_mode`), open menu automatically, show show only my figures, figures from later games, the player menu.
+- **Portal:** virtual / both / USB / none (`portal_mode`), open menu automatically, show only my figures, *Shared progress* (`portal_shared_progress`, off: all versions of a Skylander have the same level, gold and upgrades), figures from later games, the player menu.
 - **Controls:** the menu buttons, each with a few choices that don't clash, keyboard and mouse,
   which player the keyboard is; the info panel shows the buttons on the game's own controller
   picture.
