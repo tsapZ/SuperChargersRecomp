@@ -28,6 +28,7 @@
 #include <rex/ppc/context.h>
 
 #include "dev/where.h"
+#include "hooks/gem_mark_hook.h"
 #include "portal_rex/player_places.h"
 #include "portal/vv_save.h"
 #include "portal_rex/portal_menu.h"
@@ -169,6 +170,12 @@ std::optional<std::vector<std::string>> GemsInSave(const std::filesystem::path& 
 
 namespace superchargersrecomp {
 
+// The game's list of Soul Gems has this game's 20 at 81, Bowser's (84) and Donkey Kong's (86) among them (see kGemMovies).
+std::string SoulGemAt(size_t place) {
+  if (place < 81 || place > 100 || place == 84 || place == 86) return {};
+  return GemName(place - 81 - (place > 84) - (place > 86));
+}
+
 void InstallWhere(const std::filesystem::path& user_data_root) {
   skylanders::dev::WatchLevelArchives(&LevelOfArchive);
   skylanders::WatchSoulGems(&SoulGemOf);
@@ -201,6 +208,8 @@ uint32_t PlayerOf(uint8_t* base, uint32_t entity) {
 extern "C" void __imp__sub_82F949B8(PPCContext& __restrict ctx, uint8_t* base);
 
 REX_HOOK_RAW(sub_82F949B8) {
+  // Random Soul Gems (run_gem_random): the question mark in the gems (gem_mark_hook.cpp).
+  superchargersrecomp::GemMarkFrame(base);
   const uint32_t component = ctx.r3.u32;
   const uint32_t entity = GuestPointer(component) ? Load32(base, component + 16) : 0;
   if (GuestPointer(entity)) {
