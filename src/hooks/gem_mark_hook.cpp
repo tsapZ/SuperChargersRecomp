@@ -4,7 +4,7 @@
 // The picture. A gem shows "ColorMap,textures@!ui!Collections!ToyInventoryIcons!2015Characters!<Name>`tga,111", a round
 // 128 x 128 DXT5 portrait with six levels, see-through at the corners, upside down (CollectibleTrackerIcons.pak, all 20
 // read 2026-12-24; the menus have 88 x 88 copies of their own). Every texture the game loads is an igImage2 (vtable
-// 823494F8): its name at +8 ("_Nitro"), the size at +0x34 and +0x36, the levels at +0x3A, its GPU texture's handle at +0x54,
+// 823494F8): its name at +8 ("Nitro"), the size at +0x34 and +0x36, the levels at +0x3A, its GPU texture's handle at +0x54,
 // -1 until the first draw makes it, which sub_82681C78 does (r4 the visual context, r5 the igImage2; its only caller is
 // sub_82681E90). sub_825FD098 (r3 the context, r4 the handle; a leaf that only walks the pool's blocks) gives the texture's
 // record: a D3D texture object at +8, whose fetch constant is at record +0x24, where SetTexture (sub_828774C8, called by
@@ -64,11 +64,11 @@ extern "C" void sub_825FD098(PPCContext& __restrict ctx, uint8_t* base);
 
 namespace {
 
-// The gems' textures by their images' names.
+// The gems' textures by their images' names (seen in the running game without the underscore their files have in front).
 constexpr std::string_view kGems[] = {
-    "_AirLock", "_DarkDriver", "_DonkeyKong", "_Bowser", "_DriverEruptor", "_DriverGillGrunt", "_DriverJetVac",
-    "_DriverPopFizz", "_DriverRollerBrawl", "_DriverStealthElf", "_DriverTerrafin", "_DriverTriggerHappy", "_Inkwell",
-    "_Koala", "_LifeBug", "_LightBulb", "_LightDriver", "_Nitro", "_Peacock", "_SoulJam"};
+    "AirLock", "DarkDriver", "DonkeyKong", "Bowser", "DriverEruptor", "DriverGillGrunt", "DriverJetVac",
+    "DriverPopFizz", "DriverRollerBrawl", "DriverStealthElf", "DriverTerrafin", "DriverTriggerHappy", "Inkwell",
+    "Koala", "LifeBug", "LightBulb", "LightDriver", "Nitro", "Peacock", "SoulJam"};
 constexpr uint32_t kSide = 128;
 constexpr uint32_t kLevels = 6;
 
@@ -182,6 +182,7 @@ uint32_t JoinerTracker(const uint8_t* base, uint32_t found) {
       const std::string toy = ToyOf(base, tracker);
       if (toy.empty() || skylanders::portal::run::NameKey(own ? name : toy) != key) continue;
       REXLOG_INFO("Soul Gem mark: the message for {}'s gem shows {}", gem, joins);
+      skylanders::GemBoxNames(joins);  // the menu's own line would only cover it
       return tracker;
     }
   }
@@ -223,7 +224,8 @@ REX_HOOK_RAW(sub_82681C78) {
   const uint32_t text = Word(base, image + kImageName) & ~1u;  // the lowest bit may be a tag
   if (text < 0x40000000 || text >= 0xC0000000) return;
   const char* chars = reinterpret_cast<const char*>(base + text);
-  const std::string_view name(chars, strnlen(chars, 64));
+  std::string_view name(chars, strnlen(chars, 64));
+  if (name.starts_with('_')) name.remove_prefix(1);
   bool gem = false;
   for (const std::string_view portrait : kGems) gem = gem || name == portrait;
   if (!gem) return;
@@ -232,7 +234,7 @@ REX_HOOK_RAW(sub_82681C78) {
   call.r4.u64 = handle;
   sub_825FD098(call, base);
   if (const uint32_t record = call.r3.u32) {
-    skylanders::GemTextureMade(base, record + kRecordFetch, kSide, kSide, std::string(name.substr(1)));
+    skylanders::GemTextureMade(base, record + kRecordFetch, kSide, kSide, std::string(name));
   }
 }
 
