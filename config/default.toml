@@ -437,3 +437,13 @@ address = 0x828B597C
 name = "BehaviorModelGuardHook"
 registers = ["r30"]
 jump_address_on_true = 0x828B5990
+
+# 0x8305D808 is mr r3,r31 in sub_8305D448, an object's time for this frame: in a pause an object that may move there gets the
+# system's frame time (+0x14 of the clock at [0x83742928]) held between 0.001 s and the longest step (f12, just loaded),
+# every other one 0. The photo mode stops the system's time too, but the least step of 0.001 s kept flames and floating
+# things creeping (found 2026-12-25 in two pictures 3.5 s apart). src/hooks/photo_mode_hook.cpp makes it 0 while the photo
+# mode is open. Safe: 0 is what the same function hands on for all other objects in a pause.
+[[midasm_hook]]
+address = 0x8305D808
+name = "PhotoModeObjectTimeHook"
+registers = ["f12"]
