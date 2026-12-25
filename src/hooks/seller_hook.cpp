@@ -40,6 +40,7 @@ REXCVAR_DECLARE(bool, run_shop);
 REXCVAR_DECLARE(bool, run_seller);
 
 extern "C" void __imp__sub_8303C678(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_825F4128(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void sub_82463A08(PPCContext& __restrict ctx, uint8_t* base);  // the object of the handle at r3, 0 for none
 
 namespace superchargersrecomp {
@@ -59,6 +60,7 @@ constexpr uint32_t kEntityName = 0x64;                          // CEntity _name
 constexpr uint32_t kPlayerId = 0x38;                            // CPlayer _playerId
 
 bool g_in_hub = false;            // the library was told so
+constexpr uint32_t kEnabledByScript = 0x80;  // of an entity's flags at +0x20
 bool g_there = false;             // it asked for him in this visit of the hub
 std::array<uint32_t, 2> g_age{};  // frames of player 1 since each player was last seen
 constexpr uint32_t kGoneAfter = 30;
@@ -123,6 +125,19 @@ bool Pressed(PPCContext& ctx, uint8_t* base, uint32_t interaction) {
 
 }  // namespace
 
+// The scripts' igEntity::set_EnabledVScript (sub_825F4128, found through the names the game registers in sub_825F1680): its arguments
+// at +0xC, the entity at +0 and the new value at +0x18. Academy_NPC_ShopOwner calls it once when the Academy starts, with false, as long
+// as one objective of the story is open: Ari is gone then. With the seller wanted that call is left out, he stays as the level has him.
+bool KeepsSeller(uint8_t* base, uint32_t call) {
+  const uint32_t arguments = GuestPointer(call) ? Load(base, call + 0xC) : 0;
+  const uint32_t entity = GuestPointer(arguments) ? Load(base, arguments) : 0;
+  if (!GuestPointer(entity) || NameOf(base, entity) != kSeller) return false;
+  const bool on = Load(base, arguments + 0x18) != 0;
+  REXLOG_INFO("Seller: the game switches {} {} (he is {})", kSeller, on ? "on" : "off",
+              Load(base, entity + 0x20) & kEnabledByScript ? "on" : "off");
+  return !on;
+}
+
 bool SellerWanted() { return REXCVAR_GET(run_seller) && REXCVAR_GET(run_shop) && REXCVAR_GET(run_soul_gems); }
 
 void SellerFrame(const std::string& level, uint32_t player) {
@@ -154,4 +169,14 @@ REX_HOOK_RAW(sub_8303C678) {
   using namespace superchargersrecomp;
   if (SellerWanted() && IsHub(skylanders::dev::ArchiveLevel()) && Pressed(ctx, base, ctx.r3.u32)) return;
   __imp__sub_8303C678(ctx, base);
+}
+
+// See KeepsSeller. The answer 3 is the game's own for a call that is done.
+REX_HOOK_RAW(sub_825F4128) {
+  using namespace superchargersrecomp;
+  if (SellerWanted() && KeepsSeller(base, ctx.r3.u32)) {
+    ctx.r3.u64 = 3;
+    return;
+  }
+  __imp__sub_825F4128(ctx, base);
 }
