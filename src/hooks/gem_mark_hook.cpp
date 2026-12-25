@@ -11,6 +11,11 @@
 // sub_82606398 with record +8) reads the six words at every draw. Those words are all that changes (skylanders-portal
 // gem_mark.h).
 //
+// Pictures of the levels' own files don't wait for a draw: while the file is loaded, sub_82670758 (r3 the graphics device,
+// one of its virtual functions, r5 the igImage2; through sub_82673200) makes the texture and returns its
+// record, kept by the image's _graphicsHelper (+0x30, an igGraphicsTextureHelper), and the handle at +0x54 stays -1 (memory of
+// Imaginators' level_501, 2026-12-25). That record has the D3D texture object at +4, the fetch constant at +0x20.
+//
 // The question mark is the game's own, "textures@!Particles!textures!VVtextures!misc!QuestionMark`tif,111" of Quest1.pak
 // (256 x 256, blue, see-through around), on a plate of the portraits' brown. Read from the player's disc folder the first
 // time random Soul Gems are on, on a thread of its own.
@@ -59,6 +64,7 @@
 #include "xex/title_update.h"
 
 extern "C" void __imp__sub_82681C78(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82670758(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_830C1518(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void sub_825FD098(PPCContext& __restrict ctx, uint8_t* base);
 
@@ -221,25 +227,44 @@ void GemMarkFrame(uint8_t* base) {
 
 }  // namespace superchargersrecomp
 
-// The game makes a picture's GPU texture (at its first draw).
+namespace {
+
+// The gem portrait's name an igImage2 has, empty for every other picture.
+std::string_view GemPortrait(const uint8_t* base, uint32_t image) {
+  const auto half = [&](uint32_t field) { return rex::memory::load_and_swap<uint16_t>(base + image + field); };
+  if (half(kImageWidth) != kSide || half(kImageHeight) != kSide || half(kImageLevels) != kLevels) return {};
+  const uint32_t text = Word(base, image + kImageName) & ~1u;  // the lowest bit may be a tag
+  if (text < 0x40000000 || text >= 0xC0000000) return {};
+  const char* chars = reinterpret_cast<const char*>(base + text);
+  std::string_view name(chars, strnlen(chars, 64));
+  if (name.starts_with('_')) name.remove_prefix(1);
+  for (const std::string_view portrait : kGems) {
+    if (name == portrait) return name;
+  }
+  return {};
+}
+
+}  // namespace
+
+// The game makes the GPU texture of a picture while its file is loaded.
+REX_HOOK_RAW(sub_82670758) {
+  const uint32_t image = ctx.r5.u32;
+  __imp__sub_82670758(ctx, base);
+  const uint32_t record = ctx.r3.u32;
+  if (!record || image < 0x40000000 || image >= 0xC0000000) return;
+  const std::string_view name = GemPortrait(base, image);
+  if (!name.empty()) skylanders::GemTextureMade(base, record + 0x20, kSide, kSide, std::string(name));
+}
+
+// The same at its first draw, for the pictures that wait for it.
 REX_HOOK_RAW(sub_82681C78) {
   const uint32_t context = ctx.r4.u32, image = ctx.r5.u32;
   const bool made_before = Word(base, image + kImageHandle) != 0xFFFFFFFF;
   __imp__sub_82681C78(ctx, base);
   const uint32_t handle = Word(base, image + kImageHandle);
-  const auto half = [&](uint32_t field) { return rex::memory::load_and_swap<uint16_t>(base + image + field); };
-  if (made_before || handle == 0xFFFFFFFF || half(kImageWidth) != kSide || half(kImageHeight) != kSide ||
-      half(kImageLevels) != kLevels) {
-    return;
-  }
-  const uint32_t text = Word(base, image + kImageName) & ~1u;  // the lowest bit may be a tag
-  if (text < 0x40000000 || text >= 0xC0000000) return;
-  const char* chars = reinterpret_cast<const char*>(base + text);
-  std::string_view name(chars, strnlen(chars, 64));
-  if (name.starts_with('_')) name.remove_prefix(1);
-  bool gem = false;
-  for (const std::string_view portrait : kGems) gem = gem || name == portrait;
-  if (!gem) return;
+  if (made_before || handle == 0xFFFFFFFF) return;
+  const std::string_view name = GemPortrait(base, image);
+  if (name.empty()) return;
   PPCContext call = ctx;  // its own registers: the game's code goes on with what sub_82681C78 left
   call.r3.u64 = context;
   call.r4.u64 = handle;
