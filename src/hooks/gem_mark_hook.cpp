@@ -84,6 +84,7 @@ constexpr std::string_view kMarkName = "misc!QuestionMark`tif,111.igz";
 constexpr std::array<uint8_t, 3> kPlate = {96, 86, 50};
 
 constexpr uint32_t kGemTracker = 0x820334B8;  // vtable
+constexpr uint32_t kGemType = 10;
 constexpr uint32_t kFramework = 0x83765F10;   // the pointer to the CMetaGameFramework
 constexpr uint32_t kMessageTracker = 0x64;    // in the message's data
 constexpr uint32_t kUnresolved = 0x03000000;  // a handle that has no object at +0x14 (yet)
@@ -130,18 +131,17 @@ void LoadQuestionMark(const std::filesystem::path& rom) {
   REXLOG_WARN("Soul Gem mark: no question mark in {}, the gems keep their portraits", kMarkArchive);
 }
 
-// The game's list of the trackers of `tracker`'s type.
+// The game's list of the trackers of a type.
 struct Trackers {
   uint32_t count = 0;
   uint32_t items = 0;  // the address of their pointers, 0: not there as expected
 };
-Trackers TrackersLike(const uint8_t* base, uint32_t tracker) {
+Trackers TrackersOf(const uint8_t* base, uint32_t type) {
   uint32_t at = Word(base, kFramework);
   for (const uint32_t field : {0x20u, 0x0Cu}) {
     if (!GuestPointer(at)) return {};
     at = Word(base, at + field);
   }
-  const uint32_t type = Word(base, tracker + Fields().type);
   if (!GuestPointer(at) || type >= 64) return {};
   const Trackers out{Word(base, at + 12 * type), Word(base, at + 12 * type + 8)};
   return out.count > 0 && out.count <= 512 && GuestPointer(out.items) ? out : Trackers{};
@@ -158,9 +158,24 @@ std::string ToyOf(const uint8_t* base, uint32_t tracker) {
   return sky ? std::string(skylanders::portal::CharacterName(*sky)) : std::string();
 }
 
+// This game's own gems first: somebody who came back has an older one too.
+uint32_t TrackerNamed(const uint8_t* base, const Trackers& all, const std::string& key) {
+  for (const bool own : {true, false}) {
+    for (uint32_t i = 0; i < all.count; ++i) {
+      const std::string name = superchargersrecomp::SoulGemAt(i);
+      if (name.empty() == own) continue;
+      const uint32_t tracker = Word(base, all.items + 4 * i);
+      if (!GuestPointer(tracker) || Word(base, tracker) != kGemTracker) continue;
+      const std::string toy = ToyOf(base, tracker);
+      if (!toy.empty() && skylanders::portal::run::NameKey(own ? name : toy) == key) return tracker;
+    }
+  }
+  return 0;
+}
+
 // The tracker of the one who joins from the gem of `found`, 0 to leave the message as it is.
 uint32_t JoinerTracker(const uint8_t* base, uint32_t found) {
-  const Trackers all = TrackersLike(base, found);
+  const Trackers all = TrackersOf(base, Word(base, found + Fields().type));
   if (!all.items) {
     REXLOG_WARN("Soul Gem mark: the game's list of Soul Gems isn't as expected, its message stays");
     return 0;
@@ -172,19 +187,10 @@ uint32_t JoinerTracker(const uint8_t* base, uint32_t found) {
   const std::string joins = skylanders::GemJoiner(gem);
   const std::string key = skylanders::portal::run::NameKey(joins);
   if (key.empty() || key == skylanders::portal::run::NameKey(gem)) return 0;
-  // This game's own gems first: somebody who came back has an older one too.
-  for (const bool own : {true, false}) {
-    for (uint32_t i = 0; i < all.count; ++i) {
-      const std::string name = superchargersrecomp::SoulGemAt(i);
-      if (name.empty() == own) continue;
-      const uint32_t tracker = Word(base, all.items + 4 * i);
-      if (!GuestPointer(tracker) || Word(base, tracker) != kGemTracker) continue;
-      const std::string toy = ToyOf(base, tracker);
-      if (toy.empty() || skylanders::portal::run::NameKey(own ? name : toy) != key) continue;
-      REXLOG_INFO("Soul Gem mark: the message for {}'s gem shows {}", gem, joins);
-      skylanders::GemBoxNames(joins);  // the menu's own line would only cover it
-      return tracker;
-    }
+  if (const uint32_t tracker = TrackerNamed(base, all, key)) {
+    REXLOG_INFO("Soul Gem mark: the message for {}'s gem shows {}", gem, joins);
+    skylanders::GemBoxNames(joins);  // the menu's own line would only cover it
+    return tracker;
   }
   REXLOG_WARN("Soul Gem mark: no Soul Gem of {} loaded, the message for {}'s gem stays", joins, gem);
   return 0;
@@ -195,6 +201,11 @@ uint32_t JoinerTracker(const uint8_t* base, uint32_t found) {
 namespace superchargersrecomp {
 
 void InstallGemMark(const std::filesystem::path& rom_dir) { g_rom = rom_dir; }
+
+uint32_t GemTrackerOf(const uint8_t* base, std::string_view skylander) {
+  const Trackers all = TrackersOf(base, kGemType);
+  return all.items ? TrackerNamed(base, all, skylanders::portal::run::NameKey(skylander)) : 0;
+}
 
 void GemMarkFrame(uint8_t* base) {
   static bool loading = false;

@@ -1,0 +1,266 @@
+// The run's shop on the Academy's own shop stands (Core of Light #284): three of them hold the Soul Gems the run's seller
+// has, the game's own box sells them, for the run's coins. Nothing of it reaches the figure or the save.
+//
+// The stands, read in the recompiled code (2026-12-25), CCollectibleShopPedestalComponent {+0x0C its data, +0x10 its
+// entity, +0x1C its reward, +0x20 what stands on it, +0x24 the player}:
+// - sub_8303F7A8(stand), from its start sub_83048108, fills it: sub_8303F630 first throws a sale item out that is over,
+//   sub_83032950 finds the stand's CCollectibleShopSaleItem {+0x08 stand, +0x0C a handle to what it sells, +0x2C bought}
+//   in the game's list, and the reward becomes a copy of the data's with that one in it. That list is in the save.
+// - sub_830459C0(stand, …) answers the button with the box: sub_82EA29F0 makes its CGuiEventCollectibleShop.
+// - sub_8303F358(stand, …, answer) hears how the box ended. For "buy" it asks the tracker to sell itself (vtable +0x84,
+//   sub_829E88A0: 0 = done; the gold, the collection and the save are in there), plays the stand's animation and marks the
+//   sale item as bought.
+// - sub_8298F098 (vtable +0x50): whether a tracker is collected already; such a one isn't put up and can't be bought.
+//   sub_82999608(…, 13, player) is the player's gold, for the box and the display, sub_82EEDE40 the shop's discount.
+//
+// So a stand of ours gets a sale item of our own that is in no list, "collected" is no for its tracker while the stand is
+// filled and its box is open, buying goes to the run, and the gold is the run's coins as long as the box is up. The game
+// fills the stands each time the Academy loads, which is after every level.
+//
+// Not with the title update's own exe: its trackers have other offsets. The page (portal_rex/run_shop.h) stays there.
+
+#include "hooks/shop_box_hook.h"
+
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/memory.h>
+#include <rex/memory/utils.h>
+#include <rex/ppc/context.h>
+#include <rex/system/kernel_state.h>
+
+#include "dev/where.h"
+#include "hooks/gem_mark_hook.h"
+#include "hooks/seller_hook.h"
+#include "portal/run_logic.h"
+#include "portal_rex/run_rules.h"
+#include "xex/title_update.h"
+
+extern "C" void __imp__sub_8303F7A8(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8303F630(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_83032950(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_830459C0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82EA29F0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8303F358(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8298F098(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_829E88A0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82999608(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82EEDE40(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_824AD190(PPCContext& __restrict ctx, uint8_t* base);  // a handle at r3 to the object r4
+
+namespace {
+
+namespace run = skylanders::run;
+
+// Three stands side by side, left of the shop keeper; the others keep selling what the game has.
+constexpr std::array<std::string_view, 3> kStands = {"SoulGem", "LegendaryTreasure", "Skystone"};
+constexpr uint32_t kItem = 0x40, kItemThing = 0x0C;        // a sale item of our own
+constexpr uint32_t kStandEntity = 0x10, kEntityName = 0x64;
+constexpr uint32_t kTrackerFlags = 0x40, kTrackerPrice = 0x50;
+constexpr uint32_t kGold = 13;
+
+struct Stand {
+  uint32_t object = 0;   // the stand, 0: not filled by us
+  uint32_t tracker = 0;  // the Soul Gem's
+  std::string skylander;
+};
+
+// The game's thread writes these. The hooks that everything passes through only ask g_tracker.
+std::array<Stand, kStands.size()> g_stands;
+uint32_t g_items = 0;                  // the sale items
+std::atomic<uint32_t> g_tracker{0};    // the one that is put up or sold right now
+std::atomic<uint32_t> g_coins{0};      // the run's, while a box of ours is up
+std::atomic<bool> g_box{false};
+const Stand* g_filling = nullptr;
+const Stand* g_pressed = nullptr;
+bool g_answer = false;                 // in sub_8303F358 of a stand of ours
+
+uint32_t Load(const uint8_t* base, uint32_t at) { return rex::memory::load_and_swap<uint32_t>(base + at); }
+void Store(uint8_t* base, uint32_t at, uint32_t v) { rex::memory::store_and_swap<uint32_t>(base + at, v); }
+bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000 && !(v & 3); }
+
+bool Offered() {
+  static const bool disc = skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty();
+  return disc && superchargersrecomp::SellerWanted();
+}
+
+std::string StandName(const uint8_t* base, uint32_t stand) {
+  const uint32_t entity = Load(base, stand + kStandEntity);
+  const uint32_t text = GuestPointer(entity) ? Load(base, entity + kEntityName) & ~1u : 0;
+  if (text < 0x40000000 || text >= 0xC0000000) return {};
+  const char* const chars = reinterpret_cast<const char*>(base + text);
+  return std::string(chars, strnlen(chars, 80));
+}
+
+uint32_t ItemAt(size_t place) { return g_items + uint32_t(place) * kItem; }
+
+Stand* StandOf(uint32_t object) {
+  for (Stand& stand : g_stands) {
+    if (object && stand.object == object) return &stand;
+  }
+  return nullptr;
+}
+
+// The run's Soul Gem for a stand, nullptr when the game fills it.
+Stand* Take(PPCContext& ctx, uint8_t* base, uint32_t object) {
+  if (!Offered()) return nullptr;
+  const std::string name = StandName(base, object);
+  size_t place = 0;
+  while (place < kStands.size() && !name.ends_with(kStands[place])) ++place;
+  REXLOG_INFO("Shop: the stand \"{}\" is filled{}", name, place < kStands.size() ? ", one of the run's" : "");
+  if (place == kStands.size()) return nullptr;
+  Stand& stand = g_stands[place];
+  stand = {};
+  const std::vector<run::SellerWare> wares = run::SellerWares();
+  if (place >= wares.size()) return nullptr;
+  const uint32_t tracker = superchargersrecomp::GemTrackerOf(base, wares[place].skylander);
+  if (!tracker) {
+    REXLOG_WARN("Shop: no Soul Gem of {} in the game, the stand keeps its own", wares[place].skylander);
+    return nullptr;
+  }
+  if (!g_items) {
+    g_items = rex::system::kernel_state()->memory()->SystemHeapAlloc(uint32_t(kStands.size()) * kItem);
+    if (!g_items) return nullptr;
+    std::memset(base + g_items, 0, kStands.size() * kItem);
+  }
+  {
+    const PPCContext saved = ctx;
+    ctx.r1.u64 = saved.r1.u64 - 512;
+    ctx.r3.u64 = ItemAt(place) + kItemThing;
+    ctx.r4.u64 = tracker;
+    sub_824AD190(ctx, base);
+    ctx = saved;
+    ctx.fpscr.restoreGuestBits(saved.fpscr.csr);
+  }
+  stand = {object, tracker, wares[place].skylander};
+  REXLOG_INFO("Shop: {} on it, tracker {:08X}, its price in the game {}", stand.skylander, tracker, Load(base, tracker + kTrackerPrice));
+  return &stand;
+}
+
+void BoxGone() {
+  g_box = false;
+  g_tracker = 0;
+  g_pressed = nullptr;
+}
+
+}  // namespace
+
+namespace superchargersrecomp {
+
+bool ShopOnStands() {
+  for (const Stand& stand : g_stands) {
+    if (stand.object) return true;
+  }
+  return false;
+}
+
+void ShopStandsGone() {
+  if (!ShopOnStands() && !g_box) return;
+  g_stands = {};
+  BoxGone();
+}
+
+}  // namespace superchargersrecomp
+
+REX_HOOK_RAW(sub_8303F7A8) {
+  Stand* const stand = Take(ctx, base, ctx.r3.u32);
+  if (!stand) return __imp__sub_8303F7A8(ctx, base);
+  // The game marks a tracker it puts up (+0x40, a byte); the gem's own flags stay as they are.
+  const uint32_t flags = Load(base, stand->tracker + kTrackerFlags);
+  g_filling = stand;
+  g_tracker = stand->tracker;
+  __imp__sub_8303F7A8(ctx, base);
+  g_tracker = 0;
+  g_filling = nullptr;
+  Store(base, stand->tracker + kTrackerFlags, flags);
+}
+
+// Ours are never over, and the game's sale item for the stand stays as it is.
+REX_HOOK_RAW(sub_8303F630) {
+  if (g_filling) return;
+  __imp__sub_8303F630(ctx, base);
+}
+
+REX_HOOK_RAW(sub_83032950) {
+  if (g_filling) {
+    ctx.r3.u64 = ItemAt(size_t(g_filling - g_stands.data()));
+    return;
+  }
+  if (g_answer) {  // nothing in the game's list to mark as bought
+    ctx.r3.u64 = 0;
+    return;
+  }
+  __imp__sub_83032950(ctx, base);
+}
+
+REX_HOOK_RAW(sub_830459C0) {
+  g_pressed = StandOf(ctx.r3.u32);
+  __imp__sub_830459C0(ctx, base);
+  g_pressed = nullptr;
+}
+
+// The box is made: from here on it is up.
+REX_HOOK_RAW(sub_82EA29F0) {
+  if (g_pressed) {
+    g_coins = run::CurrentChoices().coins;
+    g_tracker = g_pressed->tracker;
+    g_box = true;
+    REXLOG_INFO("Shop: the box for {} opens, {} coins", g_pressed->skylander, g_coins.load());
+  }
+  __imp__sub_82EA29F0(ctx, base);
+}
+
+REX_HOOK_RAW(sub_8303F358) {
+  const Stand* const stand = StandOf(ctx.r3.u32);
+  if (!stand) return __imp__sub_8303F358(ctx, base);
+  const uint32_t tracker = stand->tracker, flags = Load(base, tracker + kTrackerFlags + 8);  // +0x48, set for one just bought
+  g_tracker = tracker;
+  g_answer = true;
+  __imp__sub_8303F358(ctx, base);
+  g_answer = false;
+  Store(base, tracker + kTrackerFlags + 8, flags);
+  REXLOG_INFO("Shop: the box for {} is closed", stand->skylander);
+  BoxGone();
+}
+
+REX_HOOK_RAW(sub_8298F098) {
+  if (const uint32_t ours = g_tracker.load(std::memory_order_relaxed); ours && ctx.r3.u32 == ours) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  __imp__sub_8298F098(ctx, base);
+}
+
+REX_HOOK_RAW(sub_829E88A0) {
+  const uint32_t ours = g_tracker.load(std::memory_order_relaxed);
+  if (!g_answer || !ours || ctx.r3.u32 != ours) return __imp__sub_829E88A0(ctx, base);
+  std::string name;
+  for (const Stand& stand : g_stands) {
+    if (stand.tracker == ours) name = stand.skylander;
+  }
+  const bool bought = !name.empty() && run::Buy(name);
+  REXLOG_INFO("Shop: {} {}", name, bought ? "bought" : "not bought");
+  ctx.r3.u64 = bought ? 0 : 1;
+}
+
+REX_HOOK_RAW(sub_82999608) {
+  if (g_box.load(std::memory_order_relaxed) && ctx.r4.u32 == kGold) {
+    ctx.f1.f64 = double(g_coins.load());
+    return;
+  }
+  __imp__sub_82999608(ctx, base);
+}
+
+REX_HOOK_RAW(sub_82EEDE40) {
+  if (g_box.load(std::memory_order_relaxed)) {
+    ctx.f1.f64 = 0.0;
+    return;
+  }
+  __imp__sub_82EEDE40(ctx, base);
+}

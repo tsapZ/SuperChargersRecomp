@@ -32,6 +32,7 @@
 #include <rex/ppc/context.h>
 
 #include "dev/where.h"
+#include "hooks/shop_box_hook.h"
 #include "portal_rex/run_seller.h"
 #include "portal_rex/run_shop.h"
 
@@ -113,6 +114,7 @@ bool Pressed(PPCContext& ctx, uint8_t* base, uint32_t interaction) {
     REXLOG_INFO("Seller: a press on \"{}\", not the shop keeper", name);
     return false;
   }
+  if (ShopOnStands()) return false;  // the run's Soul Gems are on the stands around him, he has his own chat
   const uint32_t player_object = Behind(ctx, base, interaction + kPlayerHandle);
   const uint32_t player = player_object ? Load(base, player_object + kPlayerId) : 4;
   if (player >= g_age.size()) {
@@ -143,7 +145,10 @@ bool SellerWanted() { return REXCVAR_GET(run_seller) && REXCVAR_GET(run_shop) &&
 
 void SellerFrame(const std::string& level, uint32_t player) {
   if (!SellerWanted() || !IsHub(level)) {
-    if (g_in_hub) skylanders::run::SellerFrame({});
+    if (g_in_hub) {
+      skylanders::run::SellerFrame({});
+      ShopStandsGone();
+    }
     g_in_hub = g_there = false;
     return;
   }
