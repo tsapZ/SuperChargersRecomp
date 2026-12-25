@@ -11,7 +11,9 @@
 //   sub_829E88A0: 0 = done; the gold, the collection and the save are in there), plays the stand's animation and marks the
 //   sale item as bought.
 // - sub_8298F098 (vtable +0x50): whether a tracker is collected already; such a one isn't put up and can't be bought.
-//   sub_82999608(…, 13, player) is the player's gold, for the box and the display, sub_82EEDE40 the shop's discount.
+//   sub_82999608(…, 13, player) is the player's gold, sub_82EEDE40 the shop's discount.
+// - The purse beside the box is a CGuiBehaviorAbilityShopMoney {+0x08 what it counts, 0 = gold}. It asks for the gold when
+//   the Academy's menus are made, long before a box opens, and sub_830AF560(purse, gold) writes its text.
 //
 // So a stand of ours gets a sale item of our own that is in no list, "collected" is no for its tracker while the stand is
 // filled and its box is open, buying goes to the run, and the gold is the run's coins as long as the box is up. The game
@@ -52,6 +54,7 @@ extern "C" void __imp__sub_8298F098(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_829E88A0(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_82999608(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_82EEDE40(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_830AF560(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void sub_825E6080(PPCContext& __restrict ctx, uint8_t* base);  // to r3 where the entity r4 stands
 extern "C" void sub_824AD190(PPCContext& __restrict ctx, uint8_t* base);  // a handle at r3 to the object r4
 
@@ -71,6 +74,7 @@ constexpr uint32_t kItem = 0x40, kItemThing = 0x0C;        // a sale item of our
 constexpr uint32_t kStandEntity = 0x10;
 constexpr uint32_t kTrackerFlags = 0x40, kTrackerPrice = 0x50;
 constexpr uint32_t kGold = 13;
+constexpr uint32_t kPurse = 0x821A8960, kPurseCounts = 0x08, kPursePlace = 0x0C;
 
 struct Stand {
   uint32_t object = 0;   // the stand, 0: not filled by us
@@ -88,6 +92,12 @@ const Stand* g_filling = nullptr;
 const Stand* g_pressed = nullptr;
 bool g_answer = false;                 // in sub_8303F358 of a stand of ours
 
+struct Purse {
+  uint32_t object = 0, gold = 0;  // the gold: what the game last wrote on it
+};
+std::array<Purse, 4> g_purses;  // the last ones the game wrote on
+size_t g_next_purse = 0;
+
 uint32_t Load(const uint8_t* base, uint32_t at) { return rex::memory::load_and_swap<uint32_t>(base + at); }
 void Store(uint8_t* base, uint32_t at, uint32_t v) { rex::memory::store_and_swap<uint32_t>(base + at, v); }
 bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000 && !(v & 3); }
@@ -95,6 +105,23 @@ bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000 && !(v 
 bool Offered() {
   static const bool disc = skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty();
   return disc && superchargersrecomp::SellerWanted();
+}
+
+// The run's coins on the purses, or the gold again.
+void WritePurses(PPCContext& ctx, uint8_t* base, bool coins) {
+  for (const Purse& purse : g_purses) {
+    if (!GuestPointer(purse.object) || Load(base, purse.object) != kPurse || Load(base, purse.object + kPurseCounts) ||
+        !GuestPointer(Load(base, purse.object + kPursePlace))) {
+      continue;  // its menu is gone
+    }
+    const PPCContext saved = ctx;
+    ctx.r1.u64 = saved.r1.u64 - 512;
+    ctx.r3.u64 = purse.object;
+    ctx.r4.u64 = coins ? g_coins.load() : purse.gold;
+    __imp__sub_830AF560(ctx, base);
+    ctx = saved;
+    ctx.fpscr.restoreGuestBits(saved.fpscr.csr);
+  }
 }
 
 Spot PlaceOf(PPCContext& ctx, uint8_t* base, uint32_t stand) {
@@ -225,6 +252,7 @@ REX_HOOK_RAW(sub_82EA29F0) {
     g_tracker = g_pressed->tracker;
     g_box = true;
     REXLOG_INFO("Shop: the box for {} opens, {} coins", g_pressed->skylander, g_coins.load());
+    WritePurses(ctx, base, true);
   }
   __imp__sub_82EA29F0(ctx, base);
 }
@@ -240,6 +268,7 @@ REX_HOOK_RAW(sub_8303F358) {
   Store(base, tracker + kTrackerFlags + 8, flags);
   REXLOG_INFO("Shop: the box for {} is closed", stand->skylander);
   BoxGone();
+  WritePurses(ctx, base, false);
 }
 
 REX_HOOK_RAW(sub_8298F098) {
@@ -268,6 +297,24 @@ REX_HOOK_RAW(sub_82999608) {
     return;
   }
   __imp__sub_82999608(ctx, base);
+}
+
+REX_HOOK_RAW(sub_830AF560) {
+  const uint32_t object = ctx.r3.u32;
+  if (Offered() && GuestPointer(object) && Load(base, object) == kPurse && !Load(base, object + kPurseCounts)) {
+    Purse* known = nullptr;
+    for (Purse& purse : g_purses) {
+      if (purse.object == object) known = &purse;
+    }
+    if (!known) {
+      known = &g_purses[g_next_purse++ % g_purses.size()];
+      known->object = object;
+      REXLOG_INFO("Shop: a purse with {} gold", ctx.r4.u32);
+    }
+    known->gold = ctx.r4.u32;
+    if (g_box) ctx.r4.u64 = g_coins.load();
+  }
+  __imp__sub_830AF560(ctx, base);
 }
 
 REX_HOOK_RAW(sub_82EEDE40) {
