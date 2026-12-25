@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 
 #include <rex/ppc/context.h>
 
@@ -13,6 +14,10 @@ namespace superchargersrecomp {
 // Also watches the slot saves under `user_data_root` for story levels finished the first time (the
 // Soul Gem run, Core of Light #71).
 void InstallWhere(const std::filesystem::path& user_data_root);
+
+// This game's Skylander of the Soul Gem at `place` of the game's own list of Soul Gems
+// (81 to 100, without Bowser's and Donkey Kong's), "" for any other place.
+std::string SoulGemAt(size_t place);
 
 }  // namespace superchargersrecomp
 

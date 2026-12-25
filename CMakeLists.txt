@@ -70,6 +70,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/figure_intro_hook.cpp
     src/hooks/frame_rate_hook.cpp
     src/hooks/fxaa_scale_hook.cpp
+    src/hooks/gem_mark_hook.cpp
     src/hooks/intro_skip_hook.cpp
     src/hooks/god_mode_hook.cpp
     src/hooks/attribute_cheats_hook.cpp
