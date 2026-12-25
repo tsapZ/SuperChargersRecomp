@@ -12,10 +12,11 @@
 // shop's tab in the portal menu does.
 //
 // The press: everything one can talk to or use has a CInteraction (vtable 8209D580): +0x10 a handle to its entity, +0x38 the
-// state, +0x3C a handle to the player (CPlayer, _playerId at +0x38). When a press got through, its state "interacting"
-// (vtable 8209B148, on enter sub_83043D68) sets the state to 4 and calls sub_8303C678: sound, picture, the event
-// OnInteractionBegin and the message to the entity. For the shop keeper in such a run that call is left out: his script hears
-// nothing of the press, so no talk starts, and the state goes on to "interacted" and back by its own conditions. He is
+// state, +0x3C a handle to the player (CPlayer, _playerId at +0x38). A press that got through (sub_82F30810) notes the player and sets
+// the state to 5, "interacted" (sub_830436A8), which calls sub_8303C1C8: the sound, the event and the message to the entity.
+// state 4 is somebody who is still holding the button and has a function of its own; a run with a log of both showed a short press on
+// Ari in SuperChargers go from 3 (the button shows) straight to 5. For the shop character in such a run
+// that call is left out: his script hears nothing of the press, so no talk starts, and the state goes back by itself. He is
 // muted the same way while a player has the shop: a press then does nothing. Nothing is written into the game.
 
 #include "hooks/seller_hook.h"
@@ -39,7 +40,7 @@ REXCVAR_DECLARE(bool, run_soul_gems);
 REXCVAR_DECLARE(bool, run_shop);
 REXCVAR_DECLARE(bool, run_seller);
 
-extern "C" void __imp__sub_8303C678(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8303C1C8(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_825F4128(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void sub_82463A08(PPCContext& __restrict ctx, uint8_t* base);  // the object of the handle at r3, 0 for none
 
@@ -85,7 +86,7 @@ class GuestCall {
   PPCContext saved_;
 };
 
-// The object behind the handle at `at`, the way sub_8303C678 itself asks for the entity and the player.
+// The object behind the handle at `at`, the way sub_8303C1C8 itself asks for the entity and the player.
 uint32_t Behind(PPCContext& ctx, uint8_t* base, uint32_t at) {
   GuestCall call(ctx);
   ctx.r3.u64 = at;
@@ -165,10 +166,10 @@ void SellerFrame(const std::string& level, uint32_t player) {
 
 // What a press on somebody or something does (see the top). Left out only for the shop keeper in a run with the shop; for
 // everything else the game's own function runs as it is.
-REX_HOOK_RAW(sub_8303C678) {
+REX_HOOK_RAW(sub_8303C1C8) {
   using namespace superchargersrecomp;
   if (SellerWanted() && IsHub(skylanders::dev::ArchiveLevel()) && Pressed(ctx, base, ctx.r3.u32)) return;
-  __imp__sub_8303C678(ctx, base);
+  __imp__sub_8303C1C8(ctx, base);
 }
 
 // See KeepsSeller. The answer 3 is the game's own for a call that is done.
