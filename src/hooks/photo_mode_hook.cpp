@@ -1,0 +1,169 @@
+// The photo mode: the game stands still without its display, and the camera flies (skylanders-portal portal_rex/photo_mode.h
+// has the menu, the controls and the pictures; the same file with other addresses in SuperChargers and Imaginators).
+//
+// All of it is the game's own, found in the recompiled code and its class lists (2026-12-24/25):
+//   - Its clock, the CClock at [0x83742928], has _gamePaused at +0x24: sub_828A6288 then gives every frame a time of 0. The pause
+//     menu sets the same byte, so the mode doesn't open while it is set.
+//   - sub_82E64368 and sub_82E64998 put the display away and bring it back, for cutscenes: the screen object at [0x8376BD04] keeps a stack
+//     of who hid it (its count at [+68]+8, a lock at +52); one call of the one for each of the other.
+//   - The camera, CCameraSystemInstance, is brought up to date once a frame by sub_82E10C98: it moves _cameraModel (+0x40:
+//     place, turn, +0x74 the picture's horizontal angle in radians) and builds from it _viewMatrix, _projectionMatrix,
+//     their product and its inverse (+0x120 and on). The renderer's set-up sub_82B0BC00 takes the view matrix and the angle
+//     from there every frame. While the mode is open that update is left out, so the game's camera stays where it was,
+//     and the four matrices are the photo camera's, built with the game's own functions. The first update afterwards
+//     makes them all new.
+
+#include "hooks/photo_mode_hook.h"
+
+#include <cstdint>
+#include <cstring>
+
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/memory.h>
+#include <rex/memory/utils.h>
+#include <rex/ppc/context.h>
+#include <rex/system/kernel_state.h>
+
+#include "dev/where.h"
+#include "portal/photo_view.h"
+#include "portal_rex/photo_mode.h"
+
+extern "C" void __imp__sub_82E10C98(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82E64368(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82E64998(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8250E610(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8250BDF8(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_8250F018(PPCContext& __restrict ctx, uint8_t* base);
+
+namespace {
+
+constexpr uint32_t kClock = 0x83742928, kGamePaused = 0x24;
+constexpr uint32_t kScreen = 0x8376BD04, kHiders = 68, kScreenLock = 52;
+constexpr uint32_t kInitialized = 0x114;
+constexpr uint32_t kModel = 0x40, kAngle = kModel + 0x34;
+constexpr uint32_t kView = 0x120, kProjection = 0x160, kViewProjection = 0x1A0, kInverse = 0x1E0, kAspect = 0x250;
+constexpr uint32_t kNear = kModel + 0x94, kFar = kModel + 0x98;
+constexpr float kUnits = 70;  // the game's units for one of the photo camera's (a Skylander is about 150 high)
+constexpr float kAhead = 15;  // the ball the camera stays in is around the point this far in front of it
+
+uint32_t Load32(uint8_t* base, uint32_t address) { return rex::memory::load_and_swap<uint32_t>(base + address); }
+void Store32(uint8_t* base, uint32_t address, uint32_t v) { rex::memory::store_and_swap<uint32_t>(base + address, v); }
+float LoadFloat(uint8_t* base, uint32_t address) { return rex::memory::load_and_swap<float>(base + address); }
+void StoreFloat(uint8_t* base, uint32_t address, float v) { rex::memory::store_and_swap<float>(base + address, v); }
+bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000; }
+
+// The game's thread only.
+bool g_active = false;      // the mode is on: time stopped, display away
+bool g_hidden = false;      // we put the display away
+uint32_t g_camera = 0;      // the camera it moves: the first one brought up to date after it opened
+uint32_t g_model[4] = {};   // that camera's place and angle, as the game had them
+skylanders::portal::PhotoPose g_first;
+
+// A function of the game's in the middle of its frame: the registers are back afterwards.
+template <typename Fill>
+void Call(PPCContext& ctx, uint8_t* base, void (*function)(PPCContext& __restrict, uint8_t*), Fill fill) {
+  const PPCContext saved = ctx;
+  const uint32_t sp = (saved.r1.u32 - 0x100) & ~0xFu;
+  Store32(base, sp, saved.r1.u32);  // the back chain, as stwu leaves it
+  ctx.r1.u64 = sp;
+  fill(ctx);
+  function(ctx, base);
+  ctx = saved;
+  ctx.fpscr.restoreGuestBits(saved.fpscr.csr);
+}
+
+void SetPaused(uint8_t* base, bool paused) {
+  const uint32_t clock = Load32(base, kClock);
+  if (GuestPointer(clock)) base[clock + kGamePaused] = paused ? 1 : 0;
+}
+
+// The game's own camera to start from. False if it can't be read.
+bool Begin(PPCContext& ctx, uint8_t* base, uint32_t camera) {
+  float view[16];
+  for (uint32_t i = 0; i < 16; ++i) view[i] = LoadFloat(base, camera + kView + 4 * i);
+  const float angle = LoadFloat(base, camera + kAngle), aspect = LoadFloat(base, camera + kAspect);
+  if (!skylanders::portal::PoseOfView(view, kUnits, g_first) || !(angle > 0.02f && angle < 3.1f) || !(aspect > 0.2f && aspect < 10)) {
+    skylanders::EndPhotoMode("the camera can't be read");
+    return false;
+  }
+  g_first.fov = skylanders::portal::VerticalFov(angle, aspect);
+  g_camera = camera;
+  for (uint32_t i = 0; i < 3; ++i) g_model[i] = Load32(base, camera + kModel + 4 * i);
+  g_model[3] = Load32(base, camera + kAngle);
+  SetPaused(base, true);
+  Call(ctx, base, __imp__sub_82E64368, [](PPCContext&) {});
+  g_hidden = true;
+  g_active = true;
+  REXLOG_INFO("Photo mode: the game's time stands still, camera {:08X} at {} {} {}, {} degrees", camera, g_first.eye.x * kUnits,
+              g_first.eye.y * kUnits, g_first.eye.z * kUnits, g_first.fov);
+  return true;
+}
+
+void End(PPCContext& ctx, uint8_t* base) {
+  if (GuestPointer(g_camera)) {
+    for (uint32_t i = 0; i < 3; ++i) Store32(base, g_camera + kModel + 4 * i, g_model[i]);
+    Store32(base, g_camera + kAngle, g_model[3]);
+  }
+  if (g_hidden) Call(ctx, base, __imp__sub_82E64998, [](PPCContext&) {});
+  SetPaused(base, false);
+  g_hidden = g_active = false;
+  g_camera = 0;
+  REXLOG_INFO("Photo mode: the game's time goes on");
+}
+
+void Frame(PPCContext& ctx, uint8_t* base) {
+  using namespace skylanders::portal;
+  const PhotoVec middle{g_first.eye.x + g_first.forward.x * kAhead, g_first.eye.y + g_first.forward.y * kAhead,
+                        g_first.eye.z + g_first.forward.z * kAhead};
+  const PhotoPose pose = skylanders::PhotoCameraFrame(g_first, middle, {});
+  float view[16];
+  ViewOfPose(pose, kUnits, view);
+  for (uint32_t i = 0; i < 16; ++i) StoreFloat(base, g_camera + kView + 4 * i, view[i]);
+  const float aspect = LoadFloat(base, g_camera + kAspect), angle = HorizontalFov(pose.fov, aspect);
+  StoreFloat(base, g_camera + kModel, pose.eye.x * kUnits);
+  StoreFloat(base, g_camera + kModel + 4, pose.eye.y * kUnits);
+  StoreFloat(base, g_camera + kModel + 8, pose.eye.z * kUnits);
+  StoreFloat(base, g_camera + kAngle, angle);
+  // As the end of sub_82E10C98 does it.
+  Call(ctx, base, __imp__sub_8250E610, [&](PPCContext& c) {
+    c.r3.u64 = g_camera + kProjection;
+    c.f1.f64 = angle, c.f2.f64 = -1.0, c.f3.f64 = aspect;
+    c.f4.f64 = LoadFloat(base, g_camera + kNear), c.f5.f64 = LoadFloat(base, g_camera + kFar);
+  });
+  Call(ctx, base, __imp__sub_8250BDF8, [&](PPCContext& c) {
+    c.r3.u64 = g_camera + kViewProjection, c.r4.u64 = g_camera + kView, c.r5.u64 = g_camera + kProjection;
+  });
+  Call(ctx, base, __imp__sub_8250F018, [&](PPCContext& c) {
+    c.r3.u64 = g_camera + kInverse, c.r4.u64 = g_camera + kViewProjection;
+  });
+}
+
+}  // namespace
+
+namespace superchargersrecomp {
+
+bool PhotoModeCanOpen() {
+  auto* kernel = rex::system::kernel_state();
+  if (!kernel || !kernel->memory() || !skylanders::dev::HasPlayer()) return false;
+  uint8_t* base = kernel->memory()->virtual_membase();
+  const uint32_t clock = Load32(base, kClock), screen = Load32(base, kScreen);
+  if (!GuestPointer(clock) || base[clock + kGamePaused] || !GuestPointer(screen)) return false;
+  const uint32_t hiders = Load32(base, screen + kHiders);
+  return Load32(base, screen + kScreenLock) == 0 && GuestPointer(hiders) && Load32(base, hiders + 8) == 0;
+}
+
+}  // namespace superchargersrecomp
+
+// The camera's frame: r3 = the CCameraSystemInstance, f1 = the frame's time.
+REX_HOOK_RAW(sub_82E10C98) {
+  const uint32_t camera = ctx.r3.u32;
+  const bool open = skylanders::PhotoModeOpen();
+  if (g_active && !open) End(ctx, base);
+  if (open && GuestPointer(camera) && base[camera + kInitialized] && (g_active || Begin(ctx, base, camera))) {
+    // Every other camera (a second player's half of the screen) just stays as it is.
+    if (camera == g_camera) Frame(ctx, base);
+    return;
+  }
+  __imp__sub_82E10C98(ctx, base);
+}

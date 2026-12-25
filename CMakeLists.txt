@@ -74,6 +74,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/god_mode_hook.cpp
     src/hooks/attribute_cheats_hook.cpp
     src/hooks/behavior_model_guard_hook.cpp
+    src/hooks/photo_mode_hook.cpp
     src/hooks/post_effects_hook.cpp
     src/hooks/scene_size_hook.cpp
     src/hooks/seller_hook.cpp
