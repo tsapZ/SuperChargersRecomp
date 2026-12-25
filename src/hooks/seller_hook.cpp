@@ -20,6 +20,7 @@
 
 #include "hooks/seller_hook.h"
 
+#include <algorithm>
 #include <array>
 #include <string_view>
 
@@ -46,7 +47,12 @@ namespace {
 
 // Who sells: the Academy's entity of this name. "Kaos" (his study, -41385 42344 7233) would work the same way.
 constexpr std::string_view kSeller = "Ari";
-constexpr std::string_view kHub = "Academy";
+// The hub as the game names its archive, "academy" in every log; "Academy" in level_names.cpp's table: either way is it.
+constexpr std::string_view kHub = "academy";
+bool IsHub(std::string_view level) {
+  return std::equal(level.begin(), level.end(), kHub.begin(), kHub.end(),
+                    [](char a, char b) { return (a >= 'A' && a <= 'Z' ? char(a + 32) : a) == b; });
+}
 
 constexpr uint32_t kEntityHandle = 0x10, kPlayerHandle = 0x3C;  // of a CInteraction
 constexpr uint32_t kEntityName = 0x64;                          // CEntity _name
@@ -120,7 +126,7 @@ bool Pressed(PPCContext& ctx, uint8_t* base, uint32_t interaction) {
 bool SellerWanted() { return REXCVAR_GET(run_seller) && REXCVAR_GET(run_shop) && REXCVAR_GET(run_soul_gems); }
 
 void SellerFrame(const std::string& level, uint32_t player) {
-  if (!SellerWanted() || level != kHub) {
+  if (!SellerWanted() || !IsHub(level)) {
     if (g_in_hub) skylanders::run::SellerFrame({});
     g_in_hub = g_there = false;
     return;
@@ -146,6 +152,6 @@ void SellerFrame(const std::string& level, uint32_t player) {
 // everything else the game's own function runs as it is.
 REX_HOOK_RAW(sub_8303C678) {
   using namespace superchargersrecomp;
-  if (SellerWanted() && skylanders::dev::ArchiveLevel() == kHub && Pressed(ctx, base, ctx.r3.u32)) return;
+  if (SellerWanted() && IsHub(skylanders::dev::ArchiveLevel()) && Pressed(ctx, base, ctx.r3.u32)) return;
   __imp__sub_8303C678(ctx, base);
 }
