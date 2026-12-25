@@ -6,6 +6,10 @@
 //     menu sets the same byte, so the mode doesn't open while it is set.
 //   - sub_82E64368 and sub_82E64998 put the display away and bring it back, for cutscenes: the screen object at [0x8376BD04] keeps a stack
 //     of who hid it (its count at [+68]+8, a lock at +52); one call of the one for each of the other.
+//   - Animations, flames and the like go by the other time in it, the system's, which runs on in a pause. Its _frameStep
+//     (+0x30, the developers' stepping from frame to frame) is taken as every frame's time instead of the real one when it
+//     isn't 0: a millionth of a second here. Only then _lastTime (+8) isn't kept, so it is set to now (sub_82450258) at the end;
+//     else the first frame would be as long as the mode was open.
 //   - The camera, CCameraSystemInstance, is brought up to date once a frame by sub_82E10C98: it moves _cameraModel (+0x40:
 //     place, turn, +0x74 the picture's horizontal angle in radians) and builds from it _viewMatrix, _projectionMatrix,
 //     their product and its inverse (+0x120 and on). The renderer's set-up sub_82B0BC00 takes the view matrix and the angle
@@ -32,13 +36,15 @@
 extern "C" void __imp__sub_82E10C98(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_82E64368(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_82E64998(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void __imp__sub_82450258(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_8250E610(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_8250BDF8(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_8250F018(PPCContext& __restrict ctx, uint8_t* base);
 
 namespace {
 
-constexpr uint32_t kClock = 0x83742928, kGamePaused = 0x24;
+constexpr uint32_t kClock = 0x83742928, kLastTime = 8, kGamePaused = 0x24, kFrameStep = 0x30;
+constexpr float kStill = 1e-6f;  // the game takes less than 5e-7 for "not stepping"
 constexpr uint32_t kScreen = 0x8376BD04, kHiders = 68, kScreenLock = 52;
 constexpr uint32_t kInitialized = 0x114;
 constexpr uint32_t kModel = 0x40, kAngle = kModel + 0x34;
@@ -73,9 +79,12 @@ void Call(PPCContext& ctx, uint8_t* base, void (*function)(PPCContext& __restric
   ctx.fpscr.restoreGuestBits(saved.fpscr.csr);
 }
 
-void SetPaused(uint8_t* base, bool paused) {
+void SetPaused(PPCContext& ctx, uint8_t* base, bool paused) {
   const uint32_t clock = Load32(base, kClock);
-  if (GuestPointer(clock)) base[clock + kGamePaused] = paused ? 1 : 0;
+  if (!GuestPointer(clock)) return;
+  base[clock + kGamePaused] = paused ? 1 : 0;
+  StoreFloat(base, clock + kFrameStep, paused ? kStill : 0.0f);
+  if (!paused) Call(ctx, base, __imp__sub_82450258, [&](PPCContext& c) { c.r3.u64 = clock + kLastTime; });
 }
 
 // The game's own camera to start from. False if it can't be read.
@@ -91,7 +100,7 @@ bool Begin(PPCContext& ctx, uint8_t* base, uint32_t camera) {
   g_camera = camera;
   for (uint32_t i = 0; i < 3; ++i) g_model[i] = Load32(base, camera + kModel + 4 * i);
   g_model[3] = Load32(base, camera + kAngle);
-  SetPaused(base, true);
+  SetPaused(ctx, base, true);
   Call(ctx, base, __imp__sub_82E64368, [](PPCContext&) {});
   g_hidden = true;
   g_active = true;
@@ -106,7 +115,7 @@ void End(PPCContext& ctx, uint8_t* base) {
     Store32(base, g_camera + kAngle, g_model[3]);
   }
   if (g_hidden) Call(ctx, base, __imp__sub_82E64998, [](PPCContext&) {});
-  SetPaused(base, false);
+  SetPaused(ctx, base, false);
   g_hidden = g_active = false;
   g_camera = 0;
   REXLOG_INFO("Photo mode: the game's time goes on");
