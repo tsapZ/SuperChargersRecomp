@@ -16,6 +16,17 @@
 setjmp_address = 0x836C14A0
 longjmp_address = 0x835F7E90
 
+# 0x8311EC4C is in the step of the game's own portal driver (sub_8311EC30): fmuls f0,f1,f0 turns the seconds since the last
+# step (f1) into the microseconds all its waiting times count down with. Three commands without an answer in 0.3 s each and
+# it starts the portal over, every toy taken off ("Restarting command protocol." is the text beside it, which is how the
+# function was found). The driver has a thread of its own here, so only a stall is that long. The hook keeps one step at 50 ms or less, so
+# that a wait spans several frames and the answer is read before it ends (Core of Light #316, 8 FPS); shorter steps stay as
+# they are, and nothing but this driver reads the value. skylanders-portal: src/portal_rex/portal_driver_clock.cpp.
+[[midasm_hook]]
+address = 0x8311EC4C
+name = "PortalDriverClockHook"
+registers = ["f1"]
+
 # 0x831C7CC8 is in BinkOpen (Bink 2), right after it reads the 44-byte movie header into r1+112
 # (li r6,44; addi r5,r1,112; bctrl in sub_831C7AF8) and just before the signature compares
 # (lis r11,0x6632 / ori 0x424B, "KB2f" and later). Found in the generated code by the same shape as
