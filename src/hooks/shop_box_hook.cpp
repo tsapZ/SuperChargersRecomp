@@ -23,9 +23,9 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <rex/hook.h>
@@ -52,16 +52,23 @@ extern "C" void __imp__sub_8298F098(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_829E88A0(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_82999608(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void __imp__sub_82EEDE40(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_825E6080(PPCContext& __restrict ctx, uint8_t* base);  // to r3 where the entity r4 stands
 extern "C" void sub_824AD190(PPCContext& __restrict ctx, uint8_t* base);  // a handle at r3 to the object r4
 
 namespace {
 
 namespace run = skylanders::run;
 
-// Three stands side by side, left of the shop keeper; the others keep selling what the game has.
-constexpr std::array<std::string_view, 3> kStands = {"SoulGem", "LegendaryTreasure", "Skystone"};
+// Three stands side by side, left of the shop keeper: shopPedestalSoulGem, shopPedestalLegendaryTreasure and
+// shopPedestalSkystone of the Academy, by their place (x, y; the running game has no names for them). The others keep
+// selling what the game has.
+struct Spot {
+  float x, y;
+};
+constexpr std::array<Spot, 3> kStands = {{{-47375.0f, 42408.0f}, {-47384.0f, 41957.0f}, {-47086.0f, 42748.0f}}};
+constexpr float kNear = 60.0f;
 constexpr uint32_t kItem = 0x40, kItemThing = 0x0C;        // a sale item of our own
-constexpr uint32_t kStandEntity = 0x10, kEntityName = 0x64;
+constexpr uint32_t kStandEntity = 0x10;
 constexpr uint32_t kTrackerFlags = 0x40, kTrackerPrice = 0x50;
 constexpr uint32_t kGold = 13;
 
@@ -90,12 +97,18 @@ bool Offered() {
   return disc && superchargersrecomp::SellerWanted();
 }
 
-std::string StandName(const uint8_t* base, uint32_t stand) {
+Spot PlaceOf(PPCContext& ctx, uint8_t* base, uint32_t stand) {
   const uint32_t entity = Load(base, stand + kStandEntity);
-  const uint32_t text = GuestPointer(entity) ? Load(base, entity + kEntityName) & ~1u : 0;
-  if (text < 0x40000000 || text >= 0xC0000000) return {};
-  const char* const chars = reinterpret_cast<const char*>(base + text);
-  return std::string(chars, strnlen(chars, 80));
+  if (!GuestPointer(entity)) return {};
+  const PPCContext saved = ctx;
+  ctx.r1.u64 = saved.r1.u64 - 512;
+  const uint32_t place = ctx.r1.u32 + 256;
+  ctx.r3.u64 = place;
+  ctx.r4.u64 = entity;
+  sub_825E6080(ctx, base);
+  ctx = saved;
+  ctx.fpscr.restoreGuestBits(saved.fpscr.csr);
+  return {rex::memory::load_and_swap<float>(base + place), rex::memory::load_and_swap<float>(base + place + 4)};
 }
 
 uint32_t ItemAt(size_t place) { return g_items + uint32_t(place) * kItem; }
@@ -110,10 +123,10 @@ Stand* StandOf(uint32_t object) {
 // The run's Soul Gem for a stand, nullptr when the game fills it.
 Stand* Take(PPCContext& ctx, uint8_t* base, uint32_t object) {
   if (!Offered()) return nullptr;
-  const std::string name = StandName(base, object);
+  const Spot at = PlaceOf(ctx, base, object);
   size_t place = 0;
-  while (place < kStands.size() && !name.ends_with(kStands[place])) ++place;
-  REXLOG_INFO("Shop: the stand \"{}\" is filled{}", name, place < kStands.size() ? ", one of the run's" : "");
+  while (place < kStands.size() && std::hypot(at.x - kStands[place].x, at.y - kStands[place].y) > kNear) ++place;
+  REXLOG_INFO("Shop: the stand at {:.0f} {:.0f} is filled{}", at.x, at.y, place < kStands.size() ? ", one of the run's" : "");
   if (place == kStands.size()) return nullptr;
   Stand& stand = g_stands[place];
   stand = {};
