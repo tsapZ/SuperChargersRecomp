@@ -24,6 +24,7 @@
 //     and the four matrices are the photo camera's, built with the game's own functions. The first update afterwards
 //     makes them all new.
 
+#include "hooks/photo_marks_hook.h"
 #include "hooks/photo_mode_hook.h"
 #include "hooks/photo_walls_hook.h"
 
@@ -120,6 +121,7 @@ bool Begin(PPCContext& ctx, uint8_t* base, uint32_t camera) {
   REXLOG_INFO("Photo mode: the game's time stands still, camera {:08X} at {} {} {}, {} degrees", camera, g_first.eye.x * kUnits,
               g_first.eye.y * kUnits, g_first.eye.z * kUnits, g_first.fov);
   superchargersrecomp::BeginPhotoWalls(g_first);
+  superchargersrecomp::BeginPhotoMarks(base);
   return true;
 }
 
@@ -131,6 +133,7 @@ void End(PPCContext& ctx, uint8_t* base) {
   g_active = false;
   g_left = g_camera;
   g_camera = 0;
+  superchargersrecomp::EndPhotoMarks();
   REXLOG_INFO("Photo mode: the game's time goes on");
 }
 
