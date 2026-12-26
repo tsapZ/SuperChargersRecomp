@@ -1,17 +1,28 @@
-// The Boom 5000 of title update 1.06 without Xbox Live (issue #27): step 1, a look. The machine and the vehicle customization ask
-// whether the player is online and close when not; with boom_5000 on they get "yes", and every function of the machine's way through
-// the game writes a line to the log when it runs. No packs, no cards: the inventory is an empty list.
+// The Boom 5000 of title update 1.06 without Xbox Live (issue #27). The machine and the vehicle customization ask whether the player
+// is online and close when not; with boom_5000 on they get "yes", and the four things the game's server did are done here: keeping
+// the packs and cards, drawing the cards of a pack (game/boom_packs.h), selling a pack and taking a used boost away. Pages, prices,
+// the paying with Gearbits, the reveal and the refund for a duplicate part are the game's own.
 //
 // Only in the title update's own exe (CMakeLists.txt): the disc's code has none of this. The addresses here are the update's
 // already, so config/title_update_addresses.txt keeps every one of them as it is.
 //
-// Read in the update's recompiled code (2026-12-26), not run yet. CMarketplace (the object at 837C0ACC) keeps the server's inventory
-// at +0x18 and its balances at +0x1C, only in memory. Without the game's own server ("the lobby service", sub_829508B8 gives it, 0
-// for none) it asks for nothing and refuses everything. No server is contacted and the game's own sign-in state is not touched.
+// Read in the update's recompiled code (2026-12-26); the pages were seen open in a run, the packs not yet. CMarketplace (the object
+// at 837C0ACC) keeps the server's inventory at +0x18 and its balances at +0x1C, only in memory. Without the game's own server ("the
+// lobby service", sub_829508B8 gives it, 0 for none) it asks for nothing and refuses everything. Each function hooked here runs
+// unchanged when that server is there. No server is contacted and the game's own sign-in state is not touched.
+//
+// What a slot owns is in <user data>/boom5000/slot_<n>.txt, never in the game's save and never on a figure: the save stays as the
+// disc's game and a console know it. The Gearbits are the vehicle's, and the game writes them itself.
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <random>
 #include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -20,33 +31,75 @@
 #include <rex/ppc/context.h>
 
 #include "dev/where.h"
+#include "game/boom_packs.h"
+#include "hooks/where_hook.h"
 
 REXCVAR_DEFINE_BOOL(boom_5000, false, "Game",
-                    "A test for the Boom 5000 of the title update: the machine and the vehicle customization open without Xbox Live. "
-                    "They are empty so far, and the log says what they ask for");
+                    "The Boom 5000 of the title update sells its packs for Gearbits again, without Xbox Live. What is in a pack is drawn "
+                    "by our own rule, with the rarities the game promises for it. The parts and boosts are kept per save slot");
 
 // The heap for a new object, as the game's own callers ask for it: r3 the word at 8375262C.
 extern "C" void sub_82470750(PPCContext& __restrict ctx, uint8_t* base);
 // The game's server connection, 0 for none.
 extern "C" void sub_829508B8(PPCContext& __restrict ctx, uint8_t* base);
-// A new, empty CMarketplaceInventoryItemList and a new list of balances: r3 the heap.
+// New objects, r3 the heap, each with one reference: CMarketplaceInventoryItemList, the list of balances, CMarketplaceInventoryItem,
+// CMarketplaceUnboxedLootItemList (the cards of an opened pack) and CMarketplaceUnboxedLootItem.
 extern "C" void sub_82AD21B8(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void sub_82AD1B88(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82AD1318(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82AD1CA0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82AD09B8(PPCContext& __restrict ctx, uint8_t* base);
+// The engine's lists and references: append r4 to the list r3 (takes a reference); remove from the list r3 the object named at r4;
+// hold r3; let r3 go.
+extern "C" void sub_824C4250(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82A0B2E8(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_824BCB10(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_824BCB40(PPCContext& __restrict ctx, uint8_t* base);
+// The object behind the igHandle at r3, 0 when it is not loaded.
+extern "C" void sub_82473AF0(PPCContext& __restrict ctx, uint8_t* base);
+// The Gearbits as sub_82997630, the purchase, reads and takes them. Alone: r3 the game state, r4 1 (Gearbits), r5 0 (the first
+// player's vehicle), the count in f1; then the same with the change in f1 and r7 0; and the counter of all Gearbits spent, r4 230,
+// r5 the amount, r6 0. With the network manager there: r3 the vehicle, r4 the new count.
+extern "C" void sub_829F5EE0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82A2DD38(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_829F6330(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82C5BA18(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82C5BA88(PPCContext& __restrict ctx, uint8_t* base);
+// The purchase's two questions about that vehicle (r3) before it takes something from it.
+extern "C" void sub_828A4EF0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82C4F858(PPCContext& __restrict ctx, uint8_t* base);
+// What the marketplace does with its server's answers (sub_82995C28 a purchase, sub_8297B2C0 opened, sub_8297B400 given): the
+// purchase's own counters (r3 the marketplace, r4 the product, r5 0, r6 the result); its listeners (r3 their list, r4 the result, for
+// cards r5 where their list is named); the scripts' delegate (r3, r4 1 for good, r5 as before). The two with cards let one reference go.
+extern "C" void sub_82992478(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82A19148(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_829699A0(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82582A70(PPCContext& __restrict ctx, uint8_t* base);
+extern "C" void sub_82AA4830(PPCContext& __restrict ctx, uint8_t* base);
 
 namespace superchargersrecomp {
 namespace {
 
 constexpr uint32_t kMarketplace = 0x837C0ACC;  // the static word with the CMarketplace
 constexpr uint32_t kHeapClass = 0x8375262C;    // what sub_82470750 is asked with
-// CMarketplace's fields.
-constexpr uint32_t kData = 0x08, kInventory = 0x18, kBalances = 0x1C, kDirty = 0x28;
-// The three pages with a check of their own, by their vtables: KitSale (the shop), Boost, VehiclePersonalization.
-constexpr uint32_t kPageKitSale = 0x821BAA28, kPageBoost = 0x821BA948, kPagePersonalization = 0x821A4D28;
+// CMarketplace's fields: the data, the inventory, the balances; the listeners for a new inventory, a purchase, an opened pack, a gift.
+constexpr uint32_t kData = 0x08, kInventory = 0x18, kBalances = 0x1C;
+constexpr uint32_t kOnInventory = 0x30, kOnPurchase = 0x38, kOnOpened = 0x3C, kOnGiven = 0x40;
+// The static words with the scripts' delegates for the same four.
+constexpr uint32_t kScriptInventory = 0x837C1C1C, kScriptPurchase = 0x837C1C0C, kScriptOpened = 0x837C1C14, kScriptGiven = 0x837C1C04;
+// The static word with CMetaGameFramework, its CGameState at +0x10; the static word with the network manager, 0 for none.
+constexpr uint32_t kMetaGame = 0x837C1440, kState = 0x10, kNetwork = 0x837C2EC4;
+// The save manager (sub_83082820 gives it, a static object) and the slot that is played, -1 for none: sub_829ED8F8 takes the slot's
+// data by it.
+constexpr uint32_t kSaves = 0x837DA084, kSlot = 0x18;
+// CMarketplaceData: the number of the first item; the lists of items (handles), products, packs and rarities.
+constexpr uint32_t kFirstItem = 0x08, kItems = 0x18, kProducts = 0x20, kPacks = 0x2C, kRarities = 0x30;
 
 // More than 0 while one of the machine's or the customization's own functions runs: only then the online check is answered here.
 thread_local int t_pages = 0;
 
 uint32_t Load(uint8_t* base, uint32_t at) { return rex::memory::load_and_swap<uint32_t>(base + at); }
+void Store(uint8_t* base, uint32_t at, uint32_t value) { rex::memory::store_and_swap<uint32_t>(base + at, value); }
 bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000; }
 bool On() { return REXCVAR_GET(boom_5000); }
 
@@ -97,6 +150,59 @@ bool Connected(PPCContext& ctx, uint8_t* base) {
   return ctx.r3.u32 != 0;
 }
 
+// One call into the game.
+template <typename Function>
+uint32_t Call(PPCContext& ctx, uint8_t* base, Function function, uint32_t r3, uint32_t r4 = 0, uint32_t r5 = 0, uint32_t r6 = 0) {
+  GuestCall call(ctx);
+  ctx.r3.u64 = r3;
+  ctx.r4.u64 = r4;
+  ctx.r5.u64 = r5;
+  ctx.r6.u64 = r6;
+  function(ctx, base);
+  return ctx.r3.u32;
+}
+#define GAME(function) [](PPCContext& c, uint8_t* b) { function(c, b); }
+
+// A call whose last argument is where an object is named, in a word on our own frame: r4, or r5 behind a result in r4.
+template <typename Function>
+void CallNaming(PPCContext& ctx, uint8_t* base, Function function, uint32_t r3, uint32_t named) {
+  GuestCall call(ctx);
+  const uint32_t at = ctx.r1.u32 + 0x100;
+  Store(base, at, named);
+  ctx.r3.u64 = r3;
+  ctx.r4.u64 = at;
+  function(ctx, base);
+}
+template <typename Function>
+void CallNaming(PPCContext& ctx, uint8_t* base, Function function, uint32_t r3, uint32_t result, uint32_t named) {
+  GuestCall call(ctx);
+  const uint32_t at = ctx.r1.u32 + 0x100;
+  Store(base, at, named);
+  ctx.r3.u64 = r3;
+  ctx.r4.u64 = result;
+  ctx.r5.u64 = at;
+  function(ctx, base);
+}
+
+template <typename Function>
+uint32_t New(PPCContext& ctx, uint8_t* base, Function create) {
+  const uint32_t made = Call(ctx, base, create, Call(ctx, base, GAME(sub_82470750), Load(base, kHeapClass)));
+  return GuestPointer(made) ? made : 0;
+}
+
+void Hold(PPCContext& ctx, uint8_t* base, uint32_t object) {
+  if (GuestPointer(object)) Call(ctx, base, GAME(sub_824BCB10), object);
+}
+
+void LetGo(PPCContext& ctx, uint8_t* base, uint32_t object) {
+  if (GuestPointer(object)) Call(ctx, base, GAME(sub_824BCB40), object);
+}
+
+uint32_t Behind(PPCContext& ctx, uint8_t* base, uint32_t handle_at) {
+  const uint32_t object = Call(ctx, base, GAME(sub_82473AF0), handle_at);
+  return GuestPointer(object) ? object : 0;
+}
+
 bool InHub() {
   std::string level = skylanders::dev::ArchiveLevel();
   for (char& c : level) c = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
@@ -109,42 +215,363 @@ int32_t Count(uint8_t* base, uint32_t object, uint32_t field) {
   return GuestPointer(list) ? int32_t(Load(base, list + 8)) : -1;
 }
 
-void Describe(uint8_t* base, uint32_t marketplace) {
+// Where the words of one of the engine's lists are (+8 the count, +0x14 the data): objects, handles or numbers.
+std::vector<uint32_t> Places(uint8_t* base, uint32_t object, uint32_t field) {
+  std::vector<uint32_t> out;
+  const int32_t count = Count(base, object, field);
+  if (count <= 0 || count > 4096) return out;
+  const uint32_t data = Load(base, Load(base, object + field) + 0x14);
+  if (!GuestPointer(data)) return out;
+  for (int32_t k = 0; k < count; ++k) out.push_back(data + 4 * uint32_t(k));
+  return out;
+}
+
+constexpr uint32_t kNowhere = ~0u;
+
+// The game's own pack data, read when it is needed: a handful of times in a session.
+struct Shop {
+  uint32_t first = 0;           // the first item's number; an item's number is the low 14 bits of its +8
+  std::vector<uint32_t> items;  // the objects by place, 0 when not loaded
+  std::vector<packs::Product> products;
+  std::vector<packs::Period> periods;
+  std::vector<std::pair<uint32_t, packs::Pack>> kits;  // by the pack's place among the items
+
+  uint32_t PlaceOf(uint8_t* base, uint32_t item) const {
+    if (!GuestPointer(item)) return kNowhere;
+    const uint32_t place = (Load(base, item + 8) & 0x3FFF) - first;
+    return place < items.size() && items[place] == item ? place : kNowhere;
+  }
+  const packs::Pack* PackAt(uint32_t place) const {
+    for (const auto& [own, pack] : kits) {
+      if (own == place) return &pack;
+    }
+    return nullptr;
+  }
+};
+
+Shop ReadShop(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
+  Shop shop;
   const uint32_t data = Load(base, marketplace + kData);
-  REXLOG_INFO("Boom 5000: marketplace {:08X}: data {:08X} (items {}, currencies {}, products {}, prices {}, packs {}, rarities {}), "
-              "inventory {}, balances {}, dirty {:X}",
-              marketplace, data, Count(base, data, 0x18), Count(base, data, 0x1C), Count(base, data, 0x20), Count(base, data, 0x24),
-              Count(base, data, 0x2C), Count(base, data, 0x30), Count(base, marketplace, kInventory),
-              Count(base, marketplace, kBalances), Load(base, marketplace + kDirty));
+  if (!GuestPointer(data)) return shop;
+  shop.first = Load(base, data + kFirstItem);
+  for (const uint32_t at : Places(base, data, kItems)) shop.items.push_back(Behind(ctx, base, at));
+  // CMarketplaceLootBoxData: the pack's item, its guaranteed rarities, how many cards (16 bits), boosts only.
+  for (const uint32_t at : Places(base, data, kPacks)) {
+    const uint32_t from = Load(base, at);
+    if (!GuestPointer(from)) continue;
+    packs::Pack pack;
+    for (const uint32_t rarity : Places(base, from, 0x0C)) pack.guaranteed.push_back(int(Load(base, rarity)));
+    pack.cards = int(Load(base, from + 0x10) >> 16);
+    pack.boosts_only = base[from + 0x12] != 0;
+    const uint32_t place = shop.PlaceOf(base, Behind(ctx, base, from + 8));
+    if (place != kNowhere && pack.cards > 0 && pack.cards <= 32) shop.kits.emplace_back(place, std::move(pack));
+  }
+  for (const uint32_t at : Places(base, data, kRarities)) {
+    const uint32_t from = Load(base, at);
+    if (!GuestPointer(from)) continue;
+    shop.periods.push_back({int(Load(base, from + 8)), base[from + 0x0C] != 0, int(Load(base, from + 0x10)), int(Load(base, from + 0x14))});
+  }
+  // CMarketplaceProduct: bits 14 to 21 of +8 are its rarity, 255 for none, then it is the item's (+9). Each has one item and an amount.
+  // An item that is not loaded can't be shown and is left out. Nothing in the data ties an item to one kind of vehicle.
+  for (const uint32_t at : Places(base, data, kProducts)) {
+    const uint32_t product = Load(base, at);
+    if (!GuestPointer(product)) continue;
+    const auto parts = Places(base, product, 0x14);
+    const uint32_t part = parts.size() == 1 ? Load(base, parts[0]) : 0;
+    if (!GuestPointer(part)) continue;
+    const uint32_t item = Behind(ctx, base, part + 8), place = shop.PlaceOf(base, item);
+    if (place == kNowhere || shop.PackAt(place)) continue;
+    const uint32_t own = (Load(base, product + 8) >> 14) & 0xFF, rarity = own != 255 ? own : base[item + 9];
+    if (rarity > 5) continue;
+    const bool boost = (Load(base, item + 8) & 0x4000) != 0;  // _isGameConsumable: used up in the game
+    shop.products.push_back({place, Load(base, part + 0x0C) & 0xFF, int(rarity), boost});
+  }
+  return shop;
 }
 
 // Empty lists where the game has none: its shop counter reads the balances' length without a look whether there is a list. A list
 // comes with one reference, which the marketplace's field then owns, as when the game itself puts one there.
-void EmptyLists(PPCContext& ctx, uint8_t* base) {
-  const uint32_t marketplace = Load(base, kMarketplace);
-  if (!GuestPointer(marketplace)) return;
-  const bool inventory = !Load(base, marketplace + kInventory), balances = !Load(base, marketplace + kBalances);
-  if (!inventory && !balances) return;
-  Describe(base, marketplace);
-  const auto make = [&](void (*create)(PPCContext&, uint8_t*), uint32_t field) {
-    GuestCall call(ctx);
-    ctx.r3.u64 = Load(base, kHeapClass);
-    sub_82470750(ctx, base);
-    create(ctx, base);
-    if (GuestPointer(ctx.r3.u32)) rex::memory::store_and_swap<uint32_t>(base + marketplace + field, ctx.r3.u32);
-    REXLOG_INFO("Boom 5000: an empty list {:08X} at +{:X}", ctx.r3.u32, field);
-  };
-  if (inventory) make([](PPCContext& c, uint8_t* b) { sub_82AD21B8(c, b); }, kInventory);
-  if (balances) make([](PPCContext& c, uint8_t* b) { sub_82AD1B88(c, b); }, kBalances);
-  Describe(base, marketplace);
+void EmptyLists(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
+  if (!Load(base, marketplace + kInventory)) Store(base, marketplace + kInventory, New(ctx, base, GAME(sub_82AD21B8)));
+  if (!Load(base, marketplace + kBalances)) Store(base, marketplace + kBalances, New(ctx, base, GAME(sub_82AD1B88)));
 }
 
-const char* PageName(uint8_t* base, uint32_t page) {
-  switch (GuestPointer(page) ? Load(base, page) : 0) {
-    case kPageKitSale: return "shop";
-    case kPageBoost: return "boosts";
-    case kPagePersonalization: return "customization";
-    default: return nullptr;
+// What the played slot owns. All of this is only touched on the game's main thread.
+int g_slot = -1;        // the slot g_shelf is of
+bool g_usable = false;  // its file could be read, so it may be written
+bool g_again = false;   // the game emptied its lists: put ours back in
+std::chrono::steady_clock::time_point g_next_try{};
+packs::Shelf g_shelf;
+
+// The server's answers came later than the question: a page only starts to listen after the marketplace said "started". So the
+// marketplace's next update gives them.
+struct Answer {
+  enum Kind { kBought, kOpened, kGiven } kind;
+  uint32_t object = 0;  // kBought: the product; kOpened: the cards, with our reference
+};
+std::vector<Answer> g_answers;
+
+int PlayedSlot(uint8_t* base) {
+  const int slot = Load(base, kSaves) ? int(Load(base, kSaves + kSlot)) : -1;  // no class pointer: not made yet
+  return slot >= 0 && slot < 4 ? slot : -1;
+}
+
+std::filesystem::path ShelfFile(int slot) { return UserDataRoot() / "boom5000" / ("slot_" + std::to_string(slot) + ".txt"); }
+
+// Is there a save of this slot? <user data>/<profile>/4156091F/00000001/SUPERCHARGERS_<slot>, or the version the content code keeps
+// while a new one is written. When the folder can't be read, yes.
+bool SlotHasSave(int slot) {
+  const std::string name = "SUPERCHARGERS_" + std::to_string(slot);
+  std::error_code ec, ec2;
+  for (std::filesystem::directory_iterator it(UserDataRoot(), ec), end; !ec && it != end; it.increment(ec)) {
+    if (std::filesystem::exists(it->path() / "4156091F" / "00000001" / name, ec2)) return true;
+  }
+  if (ec) return true;
+  for (std::filesystem::directory_iterator it(UserDataRoot() / "save-backup" / "pending", ec), end; !ec && it != end; it.increment(ec)) {
+    if (it->path().filename().string().ends_with("_4156091F_00000001_" + name)) return true;
+  }
+  return false;
+}
+
+// Our shelf as the game's inventory. The list the game had goes; a page that still uses it holds it itself, as with the server.
+void PutInventory(PPCContext& ctx, uint8_t* base, uint32_t marketplace, const Shop& shop) {
+  const uint32_t list = New(ctx, base, GAME(sub_82AD21B8));
+  if (!list) return;
+  for (const auto& [place, amount] : g_shelf.items) {
+    const uint32_t item = place < shop.items.size() ? shop.items[place] : 0;
+    const uint32_t entry = item ? New(ctx, base, GAME(sub_82AD1318)) : 0;
+    if (!entry) continue;
+    Store(base, entry + 0x08, item);  // the game's own builder of this list (sub_82965E30) takes no reference here either
+    Store(base, entry + 0x0C, amount);
+    Call(ctx, base, GAME(sub_824C4250), list, entry);
+    LetGo(ctx, base, entry);
+  }
+  const uint32_t before = Load(base, marketplace + kInventory);
+  Store(base, marketplace + kInventory, list);
+  LetGo(ctx, base, before);
+}
+
+// A result without anything more, for the listeners at `field` and the scripts.
+void Tell(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t field, uint32_t result, uint32_t script) {
+  const uint32_t listeners = Load(base, marketplace + field);
+  if (GuestPointer(listeners)) {
+    Hold(ctx, base, listeners);
+    Call(ctx, base, GAME(sub_82A19148), listeners, result);
+    LetGo(ctx, base, listeners);
+  }
+  const uint32_t delegate = Load(base, script);
+  if (GuestPointer(delegate)) Call(ctx, base, GAME(sub_82582A70), delegate, 1);
+}
+
+// Follows the played slot: another one, or the same after the menu, reads its file. Without a slot the last list stays.
+void FollowSlot(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
+  const int slot = PlayedSlot(base);
+  if (slot < 0) {
+    g_slot = -1;
+    return;
+  }
+  const bool other = slot != g_slot;
+  if (!other && !g_again && g_usable) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now < g_next_try) return;
+  g_next_try = now + std::chrono::seconds(1);
+  const Shop shop = ReadShop(ctx, base, marketplace);
+  if (shop.items.empty() || shop.kits.empty()) return;
+  if (other || !g_usable) {
+    const auto file = ShelfFile(slot);
+    // A new game where a deleted one was: the old parts are not the new game's.
+    if (other && !SlotHasSave(slot)) packs::SetAside(file);
+    const packs::Loaded how = packs::Load(file, uint32_t(shop.items.size()), g_shelf);
+    static constexpr const char* kHow[] = {"read", "read, the version before", "new", "damaged, starts empty", "can't be opened"};
+    g_slot = slot;
+    g_usable = how != packs::Loaded::kUnreadable;
+    if (!g_usable) g_next_try = now + std::chrono::seconds(30);
+    REXLOG_INFO("Boom 5000: slot {}, its file: {}; {} items owned. The game has {} items, {} products, {} packs, {} rarities", slot,
+                kHow[size_t(how)], g_shelf.items.size(), shop.items.size(), shop.products.size(), shop.kits.size(), shop.periods.size());
+  }
+  g_again = false;
+  PutInventory(ctx, base, marketplace, shop);
+  Tell(ctx, base, marketplace, kOnInventory, 1, kScriptInventory);  // this one gets 1 for good, as from sub_8297AFF0
+}
+
+// A change of the shelf, only true when the file has it.
+template <typename Change>
+bool Keep(uint8_t* base, const Shop& shop, Change change) {
+  if (g_slot < 0 || PlayedSlot(base) != g_slot || !g_usable) return false;
+  packs::Shelf next = g_shelf;
+  if (!change(next)) return false;
+  if (!packs::Save(ShelfFile(g_slot), next, uint32_t(shop.items.size()))) {
+    REXLOG_WARN("Boom 5000: the file of slot {} can't be written, nothing is changed", g_slot);
+    return false;
+  }
+  g_shelf = std::move(next);
+  return true;
+}
+
+// The Gearbits a purchase is paid from, found and changed as sub_82997630 does it.
+struct Purse {
+  uint32_t vehicle = 0;  // with the network manager there: this vehicle
+  uint32_t state = 0;    // alone: the game state, its first player's vehicle
+  uint32_t gearbits = 0;
+};
+
+Purse OpenPurse(PPCContext& ctx, uint8_t* base, uint32_t toy) {
+  Purse purse;
+  if (Load(base, kNetwork)) {
+    const uint32_t vehicle = Load(base, toy + 0x0C);
+    if (GuestPointer(vehicle) && (Call(ctx, base, GAME(sub_828A4EF0), vehicle) & 0xFF) &&
+        (Call(ctx, base, GAME(sub_82C4F858), vehicle) & 0xFF) && base[vehicle + 0x34]) {
+      purse.vehicle = vehicle;
+      purse.gearbits = Call(ctx, base, GAME(sub_82C5BA18), vehicle) & 0xFFFF;
+    }
+    return purse;
+  }
+  const uint32_t meta = Load(base, kMetaGame);
+  purse.state = GuestPointer(meta) ? Load(base, meta + kState) : 0;
+  if (!GuestPointer(purse.state)) return {};
+  GuestCall call(ctx);
+  ctx.r3.u64 = purse.state;
+  ctx.r4.u64 = 1;
+  ctx.r5.u64 = 0;
+  sub_829F5EE0(ctx, base);
+  const double count = ctx.f1.f64;
+  if (std::isfinite(count) && count > 0 && count < 1e9) purse.gearbits = uint32_t(count);
+  return purse;
+}
+
+void Pay(PPCContext& ctx, uint8_t* base, const Purse& purse, uint32_t price) {
+  if (purse.vehicle) {
+    Call(ctx, base, GAME(sub_82C5BA88), purse.vehicle, purse.gearbits - price);
+    return;
+  }
+  Call(ctx, base, GAME(sub_829F6330), purse.state, 230, price, 0);
+  GuestCall call(ctx);
+  ctx.r3.u64 = purse.state;
+  ctx.r4.u64 = 1;
+  ctx.r5.u64 = 0;
+  ctx.r7.u64 = 0;
+  ctx.f1.f64 = -double(price);
+  sub_82A2DD38(ctx, base);
+}
+
+// CMarketplaceSku: +0xC the product, +0x10 the prices, the amount at +0xC of the first (there is only the one in Gearbits).
+bool Buy(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t sku, uint32_t toy) {
+  if (!GuestPointer(sku) || !GuestPointer(toy)) return false;
+  const Shop shop = ReadShop(ctx, base, marketplace);
+  const uint32_t product = Behind(ctx, base, sku + 0x0C);
+  if (!product) return false;
+  const auto parts = Places(base, product, 0x14), prices = Places(base, sku, 0x10);
+  const uint32_t part = parts.size() == 1 ? Load(base, parts[0]) : 0, cost = prices.empty() ? 0 : Load(base, prices[0]);
+  if (!GuestPointer(part) || !GuestPointer(cost)) return false;
+  const uint32_t place = shop.PlaceOf(base, Behind(ctx, base, part + 8)), amount = Load(base, part + 0x0C), price = Load(base, cost + 0x0C);
+  const Purse purse = OpenPurse(ctx, base, toy);
+  REXLOG_INFO("Boom 5000: buy item {} for {}, {} Gearbits there ({})", int32_t(place), price, purse.gearbits,
+              purse.vehicle ? "the vehicle's" : purse.state ? "the first player's" : "no vehicle to pay from");
+  if (!shop.PackAt(place) || !price || price > purse.gearbits) return false;
+  const auto add = [&](packs::Shelf& shelf) {
+    shelf.Add(place, amount);
+    return true;
+  };
+  if (!Keep(base, shop, add)) return false;
+  Pay(ctx, base, purse, price);
+  g_answers.push_back({Answer::kBought, product});
+  return true;
+}
+
+bool Open(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t entry) {
+  if (!GuestPointer(entry)) return false;
+  const Shop shop = ReadShop(ctx, base, marketplace);
+  const uint32_t place = shop.PlaceOf(base, Load(base, entry + 0x08));
+  const packs::Pack* pack = shop.PackAt(place);
+  if (!pack) return false;
+  static std::mt19937 random{std::random_device{}()};
+  std::vector<packs::Card> cards;
+  const auto open = [&](packs::Shelf& shelf) {
+    if (!shelf.Remove(place, 1)) return false;
+    cards = packs::Draw(*pack, shop.products, shop.periods, shelf, random);
+    shelf.Take(cards, shop.products);
+    return !cards.empty();
+  };
+  if (!Keep(base, shop, open)) return false;
+  // From here the cards are owned, whatever the page shows.
+  const uint32_t list = New(ctx, base, GAME(sub_82AD1CA0));
+  for (const packs::Card& card : cards) {
+    REXLOG_INFO("Boom 5000: card: item {} x{}, rarity {}{}", card.item, card.amount, card.rarity, card.duplicate ? ", a duplicate" : "");
+    const uint32_t shown = list ? New(ctx, base, GAME(sub_82AD09B8)) : 0;
+    if (!shown) continue;
+    // CMarketplaceUnboxedLootItem: the item (no reference, as in sub_8297B950), then the amount in 8 bits and "duplicate" above them.
+    Store(base, shown + 0x08, shop.items[card.item]);
+    Store(base, shown + 0x0C, (card.duplicate ? 0x100u : 0u) | (card.amount & 0xFF));
+    Call(ctx, base, GAME(sub_824C4250), list, shown);
+    LetGo(ctx, base, shown);
+  }
+  g_answers.push_back({Answer::kOpened, list});
+  return true;
+}
+
+bool Give(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t item) {
+  const Shop shop = ReadShop(ctx, base, marketplace);
+  const uint32_t place = shop.PlaceOf(base, item);
+  const auto add = [&](packs::Shelf& shelf) {
+    shelf.Add(place, 1);
+    return true;
+  };
+  if (!shop.PackAt(place) || !Keep(base, shop, add)) return false;
+  REXLOG_INFO("Boom 5000: item {} as a gift", place);
+  g_answers.push_back({Answer::kGiven});
+  return true;
+}
+
+// Takes used boosts away, from the file and from the game's entry, which goes at 0. True when it did: the entry may be gone then.
+bool UseUp(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t entry, int32_t count) {
+  if (!GuestPointer(entry) || count <= 0) return false;
+  const Shop shop = ReadShop(ctx, base, marketplace);
+  const uint32_t item = Load(base, entry + 0x08), place = shop.PlaceOf(base, item);
+  const auto use = [&](packs::Shelf& shelf) { return shelf.Remove(place, uint32_t(count)) > 0; };
+  if (place == kNowhere || !Keep(base, shop, use)) return false;
+  const uint32_t left = g_shelf.Amount(place);
+  REXLOG_INFO("Boom 5000: item {} used, {} left", place, left);
+  for (const uint32_t at : Places(base, marketplace, kInventory)) {
+    const uint32_t own = Load(base, at);
+    if (!GuestPointer(own) || Load(base, own + 0x08) != item) continue;
+    Store(base, own + 0x0C, left);
+    if (!left) CallNaming(ctx, base, GAME(sub_82A0B2E8), Load(base, marketplace + kInventory), own);
+    break;
+  }
+  return true;
+}
+
+void GiveAnswers(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
+  if (g_answers.empty()) return;
+  const std::vector<Answer> answers = std::exchange(g_answers, {});  // a listener may ask for the next thing
+  PutInventory(ctx, base, marketplace, ReadShop(ctx, base, marketplace));
+  for (const Answer& answer : answers) {
+    switch (answer.kind) {
+      case Answer::kBought:
+        Call(ctx, base, GAME(sub_82992478), marketplace, answer.object, 0, 0);
+        Tell(ctx, base, marketplace, kOnPurchase, 0, kScriptPurchase);
+        break;
+      case Answer::kGiven:
+        Tell(ctx, base, marketplace, kOnGiven, 0, kScriptGiven);
+        break;
+      case Answer::kOpened: {
+        const uint32_t cards = answer.object, failed = cards ? 0 : 1, listeners = Load(base, marketplace + kOnOpened);
+        if (GuestPointer(listeners)) {
+          Hold(ctx, base, listeners);
+          Hold(ctx, base, cards);
+          CallNaming(ctx, base, GAME(sub_829699A0), listeners, failed, cards);
+          LetGo(ctx, base, listeners);
+        }
+        const uint32_t delegate = Load(base, kScriptOpened);
+        if (GuestPointer(delegate)) {
+          Hold(ctx, base, cards);
+          CallNaming(ctx, base, GAME(sub_82AA4830), delegate, failed ^ 1, cards);
+        }
+        LetGo(ctx, base, cards);
+        break;
+      }
+    }
+    REXLOG_INFO("Boom 5000: the game was told: {}", answer.kind == Answer::kBought ? "bought" : answer.kind == Answer::kOpened ? "opened" : "given");
   }
 }
 
@@ -153,23 +580,6 @@ const char* PageName(uint8_t* base, uint32_t page) {
 
 using namespace superchargersrecomp;
 
-// A function that only says that it ran, with what it got and what it gave back.
-#define BOOM_TOLD(function, what)                                                                                           \
-  extern "C" void __imp__##function(PPCContext& __restrict ctx, uint8_t* base);                                             \
-  REX_HOOK_RAW(function) {                                                                                                  \
-    static Told told;                                                                                                       \
-    if (!On()) {                                                                                                            \
-      __imp__##function(ctx, base);                                                                                         \
-      return;                                                                                                               \
-    }                                                                                                                       \
-    const uint32_t r3 = ctx.r3.u32, r4 = ctx.r4.u32, r5 = ctx.r5.u32, lr = uint32_t(ctx.lr);                                \
-    __imp__##function(ctx, base);                                                                                           \
-    if (told.Now()) {                                                                                                       \
-      REXLOG_INFO("Boom 5000: " what " ({:08X} {:08X} {:08X}, from {:08X}) gave {:08X}, call {}", r3, r4, r5, lr, ctx.r3.u32, \
-                  told.calls);                                                                                              \
-    }                                                                                                                       \
-  }
-
 // A page of the machine or the customization: the online check is answered while it runs. Its first update asks once.
 #define BOOM_PAGE(function, what)                                                                 \
   extern "C" void __imp__##function(PPCContext& __restrict ctx, uint8_t* base);                   \
@@ -177,7 +587,6 @@ using namespace superchargersrecomp;
     static Told told;                                                                             \
     if (On()) {                                                                                   \
       if (told.Now()) REXLOG_INFO("Boom 5000: " what " {:08X}, call {}", ctx.r3.u32, told.calls); \
-      EmptyLists(ctx, base);                                                                      \
     }                                                                                             \
     PageScope scope(On());                                                                        \
     __imp__##function(ctx, base);                                                                 \
@@ -241,58 +650,51 @@ REX_HOOK_RAW(sub_82E081E8) {
   __imp__sub_82E081E8(ctx, base);
 }
 
-// The update all of the game's pages share (_usesNetworkFeatures, +0x30: ask on the first update, +0x58). Only told, for the three
-// pages above, which call it themselves.
-extern "C" void __imp__sub_82E17438(PPCContext& __restrict ctx, uint8_t* base);
-REX_HOOK_RAW(sub_82E17438) {
-  static Told told;
-  if (On()) {
-    const char* name = PageName(base, ctx.r3.u32);
-    if (name && told.Now()) {
-      REXLOG_INFO("Boom 5000: shared update of the {} page, network {}, updated {}, call {}", name, base[ctx.r3.u32 + 0x30],
-                  base[ctx.r3.u32 + 0x58], told.calls);
-    }
-  }
-  __imp__sub_82E17438(ctx, base);
-}
-
-// The marketplace's update (vtable slot 22): asks the server for what is dirty. Here the empty lists come in before the first page.
+// The marketplace's update (vtable slot 22), once a frame: asks the server for what is dirty. Here the played slot's things come in,
+// and the answers to what was asked since the last one.
 extern "C" void __imp__sub_82992338(PPCContext& __restrict ctx, uint8_t* base);
 REX_HOOK_RAW(sub_82992338) {
-  static Told told;
-  if (On()) {
-    if (told.Now()) {
-      REXLOG_INFO("Boom 5000: marketplace update, connected {}, dirty {:X}, call {}", Connected(ctx, base),
-                  Load(base, ctx.r3.u32 + kDirty), told.calls);
-    }
-    EmptyLists(ctx, base);
-  }
+  const uint32_t marketplace = ctx.r3.u32;
   __imp__sub_82992338(ctx, base);
+  if (!On() || !GuestPointer(marketplace) || Connected(ctx, base)) return;
+  EmptyLists(ctx, base, marketplace);
+  FollowSlot(ctx, base, marketplace);
+  GiveAnswers(ctx, base, marketplace);
 }
 
-// Somebody closes a page while one of ours runs: which one says the address it comes from.
-extern "C" void __imp__sub_82E15B88(PPCContext& __restrict ctx, uint8_t* base);
-REX_HOOK_RAW(sub_82E15B88) {
-  static Told told;
-  if (t_pages > 0 && On() && told.Now()) REXLOG_INFO("Boom 5000: a page closes itself, from {:08X}, call {}", uint32_t(ctx.lr), told.calls);
-  __imp__sub_82E15B88(ctx, base);
+// The marketplace's own ways to its server: 0 for "started", 1 for "refused". Without the server the game refuses, and that stays so
+// for everything ours can't do (too few Gearbits: the shop says so itself).
+#define BOOM_SERVED(function, serve)                                                            \
+  extern "C" void __imp__##function(PPCContext& __restrict ctx, uint8_t* base);                 \
+  REX_HOOK_RAW(function) {                                                                      \
+    if (On() && GuestPointer(ctx.r3.u32) && !Connected(ctx, base) && (serve)) {                 \
+      ctx.r3.u64 = 0;                                                                           \
+      return;                                                                                   \
+    }                                                                                           \
+    __imp__##function(ctx, base);                                                               \
+  }
+
+// Buy with Gearbits: r4 the CMarketplaceSku, r5 the page's vehicle.
+BOOM_SERVED(sub_82997630, Buy(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32))
+// Open a pack: r4 its inventory entry.
+BOOM_SERVED(sub_829871E0, Open(ctx, base, ctx.r3.u32, ctx.r4.u32))
+// A pack as a gift from the story: r4 the pack's item.
+BOOM_SERVED(sub_829872F0, Give(ctx, base, ctx.r3.u32, ctx.r4.u32))
+
+// A boost is used up: r4 its inventory entry, r5 how many. It always returns -1, and without the server that is all it does.
+extern "C" void __imp__sub_8297B160(PPCContext& __restrict ctx, uint8_t* base);
+REX_HOOK_RAW(sub_8297B160) {
+  if (On() && GuestPointer(ctx.r3.u32) && !Connected(ctx, base) && UseUp(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.s32)) {
+    ctx.r3.s64 = -1;
+    return;
+  }
+  __imp__sub_8297B160(ctx, base);
 }
 
-// CMarketplaceNodes' own functions behind the scripts: is there a pack, open one, get one as a gift.
-BOOM_TOLD(sub_82987718, "is there a pack")
-BOOM_TOLD(sub_829877E8, "a script opens a pack")
-BOOM_TOLD(sub_829878F0, "a script gives a pack")
-// CMarketplace: buy with gearbits (0 started, 1 refused), open a pack, give a pack, use a boost up, buy with money.
-BOOM_TOLD(sub_82997630, "buy a pack")
-BOOM_TOLD(sub_829871E0, "open a pack")
-BOOM_TOLD(sub_829872F0, "give a pack")
-BOOM_TOLD(sub_8297B160, "use a boost up")
-BOOM_TOLD(sub_829978C0, "buy with money")
-// A sign-out (r4 the player): empties the lists when it is the marketplace's player.
-BOOM_TOLD(sub_82954FB0, "sign-out")
-// The server's answers: inventory, balances, a pack opened, a pack given, a purchase. None may come here.
-BOOM_TOLD(sub_8297AFF0, "answer: inventory")
-BOOM_TOLD(sub_8297B088, "answer: balances")
-BOOM_TOLD(sub_8297B2C0, "answer: pack opened")
-BOOM_TOLD(sub_8297B400, "answer: pack given")
-BOOM_TOLD(sub_82995C28, "answer: purchase")
+// A sign-out (r4 the player) empties the lists when it is the marketplace's player. Ours don't belong to a sign-in: the next update
+// puts them back.
+extern "C" void __imp__sub_82954FB0(PPCContext& __restrict ctx, uint8_t* base);
+REX_HOOK_RAW(sub_82954FB0) {
+  __imp__sub_82954FB0(ctx, base);
+  if (On()) g_again = true;
+}
