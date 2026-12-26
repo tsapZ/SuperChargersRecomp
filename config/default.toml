@@ -447,3 +447,11 @@ jump_address_on_true = 0x828B5990
 address = 0x8305D808
 name = "PhotoModeObjectTimeHook"
 registers = ["f12"]
+
+# sub_82746C80 (no entry needed, REX_HOOK_RAW in src/hooks/photo_marks_hook.cpp) brings one running effect up to date per frame
+# (igVfxSpawnedEffect in r3). The symbols over characters and things are such effects, from the files vfx/ui/ and
+# .../notify/, and the photo mode leaves them out: around this call the hook sets the effect's own bit
+# _isPriorityPaused (0x4000 of the word at +0x30), with which the function draws nothing of it, as with an effect out of sight.
+# Found 2026-12-26 from the class igVfxSpawnedEffect: its callers walk the manager's list of running effects. Safe: the bit
+# is only read in there and put back right after the call, so nothing of the game stays changed when the mode closes or
+# the level goes. The list of files is the igObjectStreamManager's at [0x837E83D4], only read, once when the mode opens.
