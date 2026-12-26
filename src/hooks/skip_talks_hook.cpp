@@ -51,6 +51,7 @@ REX_EXTERN(__imp__sub_82EF12D0);  // the talk box's press handler, which asks it
 REX_EXTERN(__imp__sub_82EEA470);  // the conversation window takes a new line (original)
 REX_EXTERN(__imp__sub_82F0E420);  // the conversation window's update (original)
 REX_EXTERN(sub_82F01220);         // the line is said: the speaker stops, the pause after it begins
+REX_EXTERN(sub_82EDD488);         // the text being typed is complete (_writingText, a CGuiWritingText)
 
 namespace {
 
@@ -132,7 +133,7 @@ REX_HOOK_RAW(sub_82EEA470) {
 
 REX_HOOK_RAW(sub_82F0E420) {
   const uint32_t window = ctx.r3.u32;
-  constexpr uint32_t kPause = 144, kDelegate = 148, kEnded = 156;
+  constexpr uint32_t kText = 96, kPause = 144, kDelegate = 148, kEnded = 156;
   if (REXCVAR_GET(skip_talks) && window && !base[window + kEnded] && Load(base, window + kDelegate)) {
     bool end = false;
     {
@@ -150,6 +151,12 @@ REX_HOOK_RAW(sub_82F0E420) {
       }
     }
     if (end) {
+      // The window keeps its text and adds the next line to it (sub_82EDE040); the typing goes on after the letters it has
+      // done, and it counts those only once a line is complete. So the line is completed first, as the typing does it at
+      // its end. Without it the old line was typed all over again before the next one (laptop run, 2026-12-26).
+      ctx.r3.u64 = Load(base, window + kText);
+      if (ctx.r3.u32) sub_82EDD488(ctx, base);
+      ctx.r3.u64 = window;
       sub_82F01220(ctx, base);
       ctx.r3.u64 = window;
       rex::memory::store_and_swap<float>(base + window + kPause, -1.0f);
