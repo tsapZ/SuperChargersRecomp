@@ -144,6 +144,8 @@ REX_HOOK_RAW(sub_82F0E420) {
       const bool pressed = g_b_at > g_line_since && now - g_b_at >= std::chrono::milliseconds(300);
       if (skylanders::menu_input::MenuOpen()) {
         g_b_at = {};
+      } else if (now - g_line_since < std::chrono::milliseconds(100)) {
+        // The text being typed takes over a new line in its own update. A line that is ended before that would come later.
       } else if (pressed || g_line_since < g_more_until) {
         end = true;
         g_b_at = {};
