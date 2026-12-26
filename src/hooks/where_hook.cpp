@@ -261,17 +261,6 @@ std::string MapPath(uint8_t* base, uint32_t word) {
   return std::string(text, strnlen(text, 260));
 }
 
-// The level begins once more: a new visit for the library (dev::LevelVisits), as after a level change, so what a run counts per
-// level (who fell, the team) starts over. The library counts another level's name only, so the level is left and entered again
-// here, in one go on the game's thread. Before the first level there is nothing to count.
-void CountLevelAgain(const char* why) {
-  const std::string level = skylanders::dev::CurrentLevel();
-  if (level.empty()) return;
-  skylanders::dev::ReportPlace("Level start", false, 0, 0, 0);
-  skylanders::dev::ReportPlace(level, false, 0, 0, 0);
-  REXLOG_INFO("Level start: {} counts anew, {} (visit {})", level, why, skylanders::dev::LevelVisits());
-}
-
 // "wildwoods/ww1/ww1" -> "ww1", in lower case.
 std::string LastPart(std::string_view map) {
   const size_t cut = map.find_last_of("/\\");
@@ -291,9 +280,9 @@ void NoteMapLoad(std::string_view map, bool same) {
   const std::string level = skylanders::dev::CurrentLevel();
   REXLOG_INFO("Level start: map {} loaded{}, the level was {}", name, same ? " again" : "", level.empty() ? "none" : level);
   if (name == "mainmenubackground") {
-    CountLevelAgain("left for the title");
+    skylanders::dev::LevelStartedAgain("left for the title");
   } else if (same && name == LastPart(level)) {
-    CountLevelAgain("the same map once more");
+    skylanders::dev::LevelStartedAgain("the same map once more");
   }
 }
 
