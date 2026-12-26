@@ -96,6 +96,9 @@ set(SUPERCHARGERSRECOMP_SOURCES
 # None of the hook's addresses holds there, so config/title_update_addresses.txt keeps them as they are.
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rom/default.xexp")
     list(APPEND SUPERCHARGERSRECOMP_SOURCES src/hooks/online_party_hook.cpp)
+else()
+    # The Boom 5000 is only in the title update; the hook names the update's addresses (the map keeps them).
+    list(APPEND SUPERCHARGERSRECOMP_SOURCES src/hooks/boom5000_hook.cpp)
 endif()
 
 if(WIN32)
