@@ -28,6 +28,7 @@
 #include <rex/ppc/context.h>
 
 #include "dev/where.h"
+#include "hooks/seller_hook.h"
 #include "portal_rex/player_places.h"
 #include "portal/vv_save.h"
 #include "portal_rex/portal_menu.h"
@@ -206,6 +207,12 @@ REX_HOOK_RAW(sub_82F949B8) {
   if (GuestPointer(entity)) {
     const float x = LoadFloat(base, entity + 16), y = LoadFloat(base, entity + 20);
     skylanders::dev::ReportPlayerFrame(component, x, y, LoadFloat(base, entity + 24), Load32(base, entity + 8) != 0);
+    // The shop character in the Academy (seller_hook.cpp), only in a run that has him; the first call without one tells it so.
+    static bool seller = false;
+    if (superchargersrecomp::SellerWanted() || seller) {
+      seller = superchargersrecomp::SellerWanted();
+      superchargersrecomp::SellerFrame(skylanders::dev::ArchiveLevel(), PlayerOf(base, entity));
+    }
     if (skylanders::PlayerPlacesWanted()) {
       const uint32_t player = PlayerOf(base, entity);
       // In a vehicle the place is the seat's, in the vehicle: none for the wheel then.
