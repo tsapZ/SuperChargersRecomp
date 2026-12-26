@@ -352,6 +352,17 @@ address = 0x83030B24
 name = "XpMultiplierHook"
 registers = ["f1"]
 
+# Extras: the Gearbit multiplier (src/hooks/attribute_cheats_hook.cpp). 0x83032678: the end of sub_830325C0, right
+# after fadds f1,f13,f0: f1 = 1 + the collector's Gearbit luck, the factor the pickup code sub_8303E788 (its only
+# caller) multiplies a collected Gearbit by before it adds it to the save's count. The hook scales that factor, only
+# while the cheat is on; spending, refunds, prizes and loads never ask for it. Safe: one value in a register, nothing
+# written to memory. Found 2026-12-24 from the collect code (sub_8304AD08, it sends COnGearbitCollected) in
+# generated/; the address counted from the call's return address there (func_asm.py).
+[[midasm_hook]]
+address = 0x83032678
+name = "GearbitMultiplierHook"
+registers = ["f1"]
+
 [functions]
 # 0x8252E1F8 is called through a pointer (the first boot ended with "Call to invalid or
 # unregistered function at guest address 0x8252E1F8" 3 s in); the analyzer had it inside the
