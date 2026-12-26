@@ -69,9 +69,11 @@ bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000; }
 
 // The game's thread only.
 bool g_active = false;      // the mode is on: time stopped, display away
-bool g_hidden = false;      // we put the display away
+uint32_t g_screen = 0;      // whose display we put away
 uint32_t g_camera = 0;      // the camera it moves: the first one brought up to date after it opened
 uint32_t g_model[4] = {};   // that camera's place and angle, as the game had them
+uint32_t g_ours[4] = {};    // and as we wrote them last
+uint32_t g_left = 0;        // the mode is off, but this camera still has ours: it gets its own back at its next update
 skylanders::portal::PhotoPose g_first;
 
 // A function of the game's in the middle of its frame: the registers are back afterwards.
@@ -94,6 +96,11 @@ void SetStill(PPCContext& ctx, uint8_t* base, bool still) {
   if (!still) Call(ctx, base, __imp__sub_82450258, [&](PPCContext& c) { c.r3.u64 = clock + kLastTime; });
 }
 
+void LoadModel(uint8_t* base, uint32_t camera, uint32_t (&out)[4]) {
+  for (uint32_t i = 0; i < 3; ++i) out[i] = Load32(base, camera + kModel + 4 * i);
+  out[3] = Load32(base, camera + kAngle);
+}
+
 // The game's own camera to start from. False if it can't be read.
 bool Begin(PPCContext& ctx, uint8_t* base, uint32_t camera) {
   float view[16];
@@ -105,27 +112,37 @@ bool Begin(PPCContext& ctx, uint8_t* base, uint32_t camera) {
   }
   g_first.fov = skylanders::portal::VerticalFov(angle, aspect);
   g_camera = camera;
-  for (uint32_t i = 0; i < 3; ++i) g_model[i] = Load32(base, camera + kModel + 4 * i);
-  g_model[3] = Load32(base, camera + kAngle);
+  LoadModel(base, camera, g_model);
   SetStill(ctx, base, true);
   Call(ctx, base, __imp__sub_82E64368, [](PPCContext&) {});
-  g_hidden = true;
+  g_screen = Load32(base, kScreen);
   g_active = true;
   REXLOG_INFO("Photo mode: the game's time stands still, camera {:08X} at {} {} {}, {} degrees", camera, g_first.eye.x * kUnits,
               g_first.eye.y * kUnits, g_first.eye.z * kUnits, g_first.fov);
   return true;
 }
 
+// The camera itself is left to GiveBack: with another level it may be gone by now.
 void End(PPCContext& ctx, uint8_t* base) {
-  if (GuestPointer(g_camera)) {
-    for (uint32_t i = 0; i < 3; ++i) Store32(base, g_camera + kModel + 4 * i, g_model[i]);
-    Store32(base, g_camera + kAngle, g_model[3]);
-  }
-  if (g_hidden) Call(ctx, base, __imp__sub_82E64998, [](PPCContext&) {});
+  // Another level may have made its display anew: that one we never put away.
+  if (GuestPointer(g_screen) && Load32(base, kScreen) == g_screen) Call(ctx, base, __imp__sub_82E64998, [](PPCContext&) {});
   SetStill(ctx, base, false);
-  g_hidden = g_active = false;
+  g_active = false;
+  g_left = g_camera;
   g_camera = 0;
   REXLOG_INFO("Photo mode: the game's time goes on");
+}
+
+// `camera` is being updated, so it is there. Only what is still ours goes back: a new camera in the old one's memory keeps
+// its own.
+void GiveBack(uint8_t* base, uint32_t camera) {
+  if (!g_left || camera != g_left) return;
+  g_left = 0;
+  uint32_t now[4];
+  LoadModel(base, camera, now);
+  if (std::memcmp(now, g_ours, sizeof(now)) != 0) return;
+  for (uint32_t i = 0; i < 3; ++i) Store32(base, camera + kModel + 4 * i, g_model[i]);
+  Store32(base, camera + kAngle, g_model[3]);
 }
 
 void Frame(PPCContext& ctx, uint8_t* base) {
@@ -141,6 +158,7 @@ void Frame(PPCContext& ctx, uint8_t* base) {
   StoreFloat(base, g_camera + kModel + 4, pose.eye.y * kUnits);
   StoreFloat(base, g_camera + kModel + 8, pose.eye.z * kUnits);
   StoreFloat(base, g_camera + kAngle, angle);
+  LoadModel(base, g_camera, g_ours);
   // As the end of sub_82E10C98 does it.
   Call(ctx, base, __imp__sub_8250E610, [&](PPCContext& c) {
     c.r3.u64 = g_camera + kProjection;
@@ -172,9 +190,12 @@ bool PhotoModeCanOpen() {
 }  // namespace superchargersrecomp
 
 // The clock's update: r3 = the CClock. The game's time of this frame and its ticks are the last things it sets.
+// And the first to see that the mode has closed: the camera's hook below may not come any more (a load began).
 REX_HOOK_RAW(sub_828A6288) {
   const uint32_t clock = ctx.r3.u32;
-  const bool still = g_active && clock == Load32(base, kClock);
+  const bool ours = clock == Load32(base, kClock);
+  if (ours && g_active && !skylanders::PhotoModeOpen()) End(ctx, base);
+  const bool still = ours && g_active;
   const uint32_t ticks = still ? Load32(base, clock + kGameTicks) : 0;
   __imp__sub_828A6288(ctx, base);
   if (!still) return;
@@ -187,6 +208,7 @@ REX_HOOK_RAW(sub_82E10C98) {
   const uint32_t camera = ctx.r3.u32;
   const bool open = skylanders::PhotoModeOpen();
   if (g_active && !open) End(ctx, base);
+  if (GuestPointer(camera)) GiveBack(base, camera);
   if (open && GuestPointer(camera) && base[camera + kInitialized] && (g_active || Begin(ctx, base, camera))) {
     // Every other camera (a second player's half of the screen) just stays as it is.
     if (camera == g_camera) Frame(ctx, base);
