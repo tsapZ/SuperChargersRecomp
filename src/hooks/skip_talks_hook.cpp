@@ -18,7 +18,16 @@
 // accessors: the talk reads the entry inline, entry +1024). With yes the game shows "press Y to skip" and Y ends
 // the talk (sc_dialog_test.ps1: 1 with Always, 0 without, called from the talk at 0x82EF1468). With skip_talks on,
 // the check answers yes for every talk, and a B press that made the talk ask taps Y, so B ends the talk at once.
-// Nothing is written to the game (the option keeps its value).
+// Nothing is written to the game there (the option keeps its value).
+//
+// A third kind (SuperChargers #26, found 2026-12-26): lines a level script plays one after the other in the
+// conversation window (CGuiBehaviorConversation), often without a scene around them, e.g. the Academy's quest talks.
+// The game has no skip for them, neither B nor Start. sub_82EEA470 takes a new line (its event has the text, the
+// speaker, the pause after it at +24, here kept at +144, and the script's delegate, kept at +148); sub_82F0E420 is the
+// window's update: with the text written and the voice done it calls sub_82F01220 (stops the speaker, starts the
+// timer at +140), and once the timer is over the pause it sets +156 and calls the delegate, which goes on with the
+// script. A B ends the line on that same way: sub_82F01220 at once and a pause that is over. The script sees a line
+// that was short, nothing is left out.
 
 #include <chrono>
 #include <cstdint>
@@ -27,6 +36,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/memory/utils.h>
 #include <rex/ppc/context.h>
 
 #include "portal_rex/portal_menu_input.h"
@@ -38,6 +48,9 @@ REXCVAR_DEFINE_BOOL(skip_talks, false, "Game",
 REX_EXTERN(__imp__sub_8298E780);  // the auto skip switch (original)
 REX_EXTERN(__imp__sub_829E2CD8);  // a talk's "may it be skipped" check (original)
 REX_EXTERN(__imp__sub_82EF12D0);  // the talk box's press handler, which asks it (original)
+REX_EXTERN(__imp__sub_82EEA470);  // the conversation window takes a new line (original)
+REX_EXTERN(__imp__sub_82F0E420);  // the conversation window's update (original)
+REX_EXTERN(sub_82F01220);         // the line is said: the speaker stops, the pause after it begins
 
 namespace {
 
@@ -47,6 +60,18 @@ using Clock = std::chrono::steady_clock;
 std::mutex g_mutex;
 Clock::time_point g_last_ask{};
 Clock::time_point g_skip_until{};
+Clock::time_point g_b_at{};       // the last B nobody has used yet
+Clock::time_point g_line_since{};  // the conversation window's line began
+Clock::time_point g_more_until{};  // a line that begins until then is ended too: one B for a whole talk
+
+// All new presses; a B is kept for the conversation window, whichever hook took it. g_mutex is held.
+uint16_t TakePresses(Clock::time_point now) {
+  const uint16_t presses = skylanders::menu_input::TakeNewSkipPresses();
+  if (presses & 0x2000) g_b_at = now;
+  return presses;
+}
+
+uint32_t Load(uint8_t* base, uint32_t address) { return rex::memory::load_and_swap<uint32_t>(base + address); }
 // The talk's call of the skip check. Its other callers (sub_82E7C950, sub_829E3B18) take a yes as "skip the scene"
 // without a press (code review 2026-11-18), so only this one is answered.
 constexpr uint32_t kFromTalk = 0x82EF1468;
@@ -61,7 +86,7 @@ REX_HOOK_RAW(sub_8298E780) {
   // Presses from before a run of asks (a load, a menu) are dropped.
   const bool new_run = now - g_last_ask > std::chrono::milliseconds(250);
   g_last_ask = now;
-  const uint16_t presses = skylanders::menu_input::TakeNewSkipPresses();
+  const uint16_t presses = TakePresses(now);
   if (!new_run && (presses & kSkipButtons) && !skylanders::menu_input::MenuOpen()) {
     g_skip_until = now + std::chrono::milliseconds(100);  // the update asks every frame
     REXLOG_INFO("Skip talks: {} skips the scene", (presses & 0x2000) ? "B" : "Y");
@@ -83,12 +108,53 @@ REX_HOOK_RAW(sub_82EF12D0) {
   {
     std::lock_guard lock(g_mutex);
     // The scene hook isn't asked during a talk (2026-11-18): the handler takes the new presses itself, and only
-    // its own (a B from before the talk, an attack, doesn't count).
-    tap = (skylanders::menu_input::TakeNewSkipPresses() & 0x2000) != 0;
+    // its own (a B from before the talk, an attack, doesn't count). The conversation window may have taken it.
+    const Clock::time_point now = Clock::now();
+    TakePresses(now);
+    tap = now - g_b_at < std::chrono::milliseconds(500);
+    g_b_at = {};
   }
   if (tap && !skylanders::menu_input::MenuOpen()) {
     // Y for every player: the presses don't say whose B it was, and a talk is everyone's.
     for (uint32_t user = 0; user < 4; ++user) skylanders::menu_input::TapButton(user, 0x8000);
     REXLOG_INFO("Skip talks: B skips the talk");
   }
+}
+
+REX_HOOK_RAW(sub_82EEA470) {
+  __imp__sub_82EEA470(ctx, base);
+  std::lock_guard lock(g_mutex);
+  g_line_since = Clock::now();
+#ifdef SKYLANDERS_DEVKIT
+  REXLOG_INFO("Skip talks: a line in the conversation window begins");
+#endif
+}
+
+REX_HOOK_RAW(sub_82F0E420) {
+  const uint32_t window = ctx.r3.u32;
+  constexpr uint32_t kPause = 144, kDelegate = 148, kEnded = 156;
+  if (REXCVAR_GET(skip_talks) && window && !base[window + kEnded] && Load(base, window + kDelegate)) {
+    bool end = false;
+    {
+      std::lock_guard lock(g_mutex);
+      const Clock::time_point now = Clock::now();
+      TakePresses(now);
+      // 300 ms for the talk box's press handler, which comes about 200 ms after the press and has a skip of its own.
+      const bool pressed = g_b_at > g_line_since && now - g_b_at >= std::chrono::milliseconds(300);
+      if (skylanders::menu_input::MenuOpen()) {
+        g_b_at = {};
+      } else if (pressed || g_line_since < g_more_until) {
+        end = true;
+        g_b_at = {};
+        g_more_until = now + std::chrono::milliseconds(1000);
+      }
+    }
+    if (end) {
+      sub_82F01220(ctx, base);
+      ctx.r3.u64 = window;
+      rex::memory::store_and_swap<float>(base + window + kPause, -1.0f);
+      REXLOG_INFO("Skip talks: B ends a line of a talk");
+    }
+  }
+  __imp__sub_82F0E420(ctx, base);
 }
