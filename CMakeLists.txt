@@ -75,6 +75,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/attribute_cheats_hook.cpp
     src/hooks/behavior_model_guard_hook.cpp
     src/hooks/post_effects_hook.cpp
+    src/hooks/save_before_swap_hook.cpp
     src/hooks/scene_size_hook.cpp
     src/hooks/seller_hook.cpp
     src/hooks/skip_talks_hook.cpp
