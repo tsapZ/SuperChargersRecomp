@@ -25,6 +25,7 @@
 //     makes them all new.
 
 #include "hooks/photo_mode_hook.h"
+#include "hooks/photo_walls_hook.h"
 
 #include <cstdint>
 #include <cstring>
@@ -59,7 +60,6 @@ constexpr uint32_t kModel = 0x40, kAngle = kModel + 0x34;
 constexpr uint32_t kView = 0x120, kProjection = 0x160, kViewProjection = 0x1A0, kInverse = 0x1E0, kAspect = 0x250;
 constexpr uint32_t kNear = kModel + 0x94, kFar = kModel + 0x98;
 constexpr float kUnits = 70;  // the game's units for one of the photo camera's (a Skylander is about 150 high)
-constexpr float kAhead = 15;  // the ball the camera stays in is around the point this far in front of it
 
 uint32_t Load32(uint8_t* base, uint32_t address) { return rex::memory::load_and_swap<uint32_t>(base + address); }
 void Store32(uint8_t* base, uint32_t address, uint32_t v) { rex::memory::store_and_swap<uint32_t>(base + address, v); }
@@ -119,6 +119,7 @@ bool Begin(PPCContext& ctx, uint8_t* base, uint32_t camera) {
   g_active = true;
   REXLOG_INFO("Photo mode: the game's time stands still, camera {:08X} at {} {} {}, {} degrees", camera, g_first.eye.x * kUnits,
               g_first.eye.y * kUnits, g_first.eye.z * kUnits, g_first.fov);
+  superchargersrecomp::BeginPhotoWalls(g_first);
   return true;
 }
 
@@ -147,9 +148,8 @@ void GiveBack(uint8_t* base, uint32_t camera) {
 
 void Frame(PPCContext& ctx, uint8_t* base) {
   using namespace skylanders::portal;
-  const PhotoVec middle{g_first.eye.x + g_first.forward.x * kAhead, g_first.eye.y + g_first.forward.y * kAhead,
-                        g_first.eye.z + g_first.forward.z * kAhead};
-  const PhotoPose pose = skylanders::PhotoCameraFrame(g_first, middle, {});
+  const auto around = superchargersrecomp::PhotoWallsNow(ctx, base, LoadFloat(base, g_camera + kNear) / kUnits);
+  const PhotoPose pose = skylanders::PhotoCameraFrame(g_first, around.middle, around.walls);
   float view[16];
   ViewOfPose(pose, kUnits, view);
   for (uint32_t i = 0; i < 16; ++i) StoreFloat(base, g_camera + kView + 4 * i, view[i]);
