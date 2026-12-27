@@ -6,7 +6,7 @@
 // Only in the title update's own exe (CMakeLists.txt): the disc's code has none of this. The addresses here are the update's
 // already, so config/title_update_addresses.txt keeps every one of them as it is.
 //
-// Read in the update's recompiled code (2026-12-26); the pages were seen open in a run, the packs not yet. CMarketplace (the object
+// Read in the update's recompiled code (2026-12-26); a run on 2026-12-27 bought and opened all three packs. CMarketplace (the object
 // at 837C0ACC) keeps the server's inventory at +0x18 and its balances at +0x1C, only in memory. Without the game's own server ("the
 // lobby service", sub_829508B8 gives it, 0 for none) it asks for nothing and refuses everything. Each function hooked here runs
 // unchanged when that server is there. No server is contacted and the game's own sign-in state is not touched.
@@ -14,13 +14,17 @@
 // What a slot owns is in <user data>/boom5000/slot_<n>.txt, never in the game's save and never on a figure: the save stays as the
 // disc's game and a console know it. The Gearbits are the vehicle's, and the game writes them itself.
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <random>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -296,12 +300,24 @@ void EmptyLists(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
   if (!Load(base, marketplace + kBalances)) Store(base, marketplace + kBalances, New(ctx, base, GAME(sub_82AD1B88)));
 }
 
-// What the played slot owns. All of this is only touched on the game's main thread.
-int g_slot = -1;        // the slot g_shelf is of
-bool g_usable = false;  // its file could be read, so it may be written
-bool g_again = false;   // the game emptied its lists: put ours back in
+// What the played slot owns. All of this is only touched in the marketplace's update and by the pages, which run in the same one of
+// the game's main loop; a used boost, which a vehicle in the level reports, waits in g_uses for the next update.
+int g_slot = -1;           // the slot g_shelf is of
+bool g_usable = false;     // its file could be read, so it may be written
+bool g_writable = true;    // and it can be: otherwise the packs stay hidden, see PutInventory
+bool g_old_game = false;   // the file is still a deleted game's: it goes aside before anything else
+bool g_again = false;      // the game emptied its lists: put ours back in
+size_t g_not_loaded = 0;   // our items the game had not loaded at the last PutInventory
 std::chrono::steady_clock::time_point g_next_try{};
 packs::Shelf g_shelf;
+
+struct Use {
+  uint32_t item = 0;  // the game's object of the boost
+  uint32_t count = 0;
+};
+std::mutex g_uses_lock;
+std::vector<Use> g_uses;
+std::atomic<std::thread::id> g_update_thread{};  // for the log: does a use come from the same one?
 
 // The server's answers came later than the question: a page only starts to listen after the marketplace said "started". So the
 // marketplace's next update gives them.
@@ -319,25 +335,42 @@ int PlayedSlot(uint8_t* base) {
 std::filesystem::path ShelfFile(int slot) { return UserDataRoot() / "boom5000" / ("slot_" + std::to_string(slot) + ".txt"); }
 
 // Is there a save of this slot? <user data>/<profile>/4156091F/00000001/SUPERCHARGERS_<slot>, or the version the content code keeps
-// while a new one is written. When the folder can't be read, yes.
+// while a new one is written. "No" moves the slot's parts aside, so whatever can't be read counts as yes.
 bool SlotHasSave(int slot) {
   const std::string name = "SUPERCHARGERS_" + std::to_string(slot);
-  std::error_code ec, ec2;
+  std::error_code ec;
   for (std::filesystem::directory_iterator it(UserDataRoot(), ec), end; !ec && it != end; it.increment(ec)) {
-    if (std::filesystem::exists(it->path() / "4156091F" / "00000001" / name, ec2)) return true;
+    std::error_code look;
+    if (std::filesystem::exists(it->path() / "4156091F" / "00000001" / name, look) || look) return true;
   }
   if (ec) return true;
-  for (std::filesystem::directory_iterator it(UserDataRoot() / "save-backup" / "pending", ec), end; !ec && it != end; it.increment(ec)) {
-    if (it->path().filename().string().ends_with("_4156091F_00000001_" + name)) return true;
+  const std::filesystem::path pending = UserDataRoot() / "save-backup" / "pending";
+  const auto there = std::filesystem::status(pending, ec).type();
+  if (there == std::filesystem::file_type::not_found) return false;
+  if (ec) return true;
+  for (std::filesystem::directory_iterator it(pending, ec), end; !ec && it != end; it.increment(ec)) {
+    if (it->path().filename().u8string().ends_with(std::u8string(u8"_4156091F_00000001_SUPERCHARGERS_") + char8_t(u8'0' + slot))) return true;
   }
-  return false;
+  return bool(ec);
+}
+
+size_t NotLoaded(const Shop& shop) {
+  size_t count = 0;
+  for (const auto& [place, amount] : g_shelf.items) count += place >= shop.items.size() || !shop.items[place];
+  return count;
 }
 
 // Our shelf as the game's inventory. The list the game had goes; a page that still uses it holds it itself, as with the server.
 void PutInventory(PPCContext& ctx, uint8_t* base, uint32_t marketplace, const Shop& shop) {
   const uint32_t list = New(ctx, base, GAME(sub_82AD21B8));
   if (!list) return;
+  const size_t not_loaded = NotLoaded(shop);
+  if (not_loaded != g_not_loaded) REXLOG_INFO("Boom 5000: {} of the {} items owned are not loaded now", not_loaded, g_shelf.items.size());
+  g_not_loaded = not_loaded;
   for (const auto& [place, amount] : g_shelf.items) {
+    // The machine brings every pack out that it finds here, and again when it could not be opened: without a file to write that would
+    // never end. The packs come back with the next good try.
+    if (!g_writable && shop.PackAt(place)) continue;
     const uint32_t item = place < shop.items.size() ? shop.items[place] : 0;
     const uint32_t entry = item ? New(ctx, base, GAME(sub_82AD1318)) : 0;
     if (!entry) continue;
@@ -363,32 +396,77 @@ void Tell(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t field, 
   if (GuestPointer(delegate)) Call(ctx, base, GAME(sub_82582A70), delegate, 1);
 }
 
+// Reads the slot's file into g_shelf. An unusable one gives an empty shelf, and nothing is written over it.
+void ReadShelf(int slot, bool other, const Shop& shop) {
+  const auto file = ShelfFile(slot);
+  // A new game where a deleted one was: the old parts are not the new game's.
+  if (other) g_old_game = !SlotHasSave(slot);
+  if (g_old_game) g_old_game = !packs::SetAside(file);
+  packs::Loaded how = packs::Loaded::kUnreadable;
+  g_shelf = {};
+  if (!g_old_game) how = packs::Load(file, uint32_t(shop.items.size()), g_shelf);
+  static packs::Loaded told = how;
+  static constexpr const char* kHow[] = {"read",
+                                         "read, the version before",
+                                         "new",
+                                         "damaged, starts empty",
+                                         "can't be opened, nothing is sold or used up",
+                                         "of a game with another list of items or of a later version, kept as it is; nothing is sold or used up"};
+  g_slot = slot;
+  g_usable = how != packs::Loaded::kUnreadable && how != packs::Loaded::kOtherList;
+  g_writable = g_usable && packs::CanWrite(file);
+  if (!other && how == told) return;  // a try every 30 seconds
+  told = how;
+  uint32_t boosts = 0, kits = 0;
+  for (const auto& [place, amount] : g_shelf.items) {
+    if (shop.PackAt(place)) {
+      kits += amount;
+    } else if (std::any_of(shop.products.begin(), shop.products.end(), [place = place](const auto& p) { return p.item == place && p.boost; })) {
+      boosts += amount;
+    }
+  }
+  REXLOG_INFO("Boom 5000: slot {}, its file: {}; {} kinds of items owned, of them {} boosts and {} closed packs in all", slot, kHow[size_t(how)],
+              g_shelf.items.size(), boosts, kits);
+  REXLOG_INFO("Boom 5000: the game has {} items, {} products, {} packs, {} rarities", shop.items.size(), shop.products.size(), shop.kits.size(),
+              shop.periods.size());
+  if (g_usable && !g_writable) {
+    REXLOG_WARN("Boom 5000: the file of slot {} can't be written (write-protected, or the disk is full): no packs until it can", slot);
+  }
+}
+
 // Follows the played slot: another one, or the same after the menu, reads its file. Without a slot the last list stays.
 void FollowSlot(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
+  static int looked = -1;  // the slot g_next_try is for
   const int slot = PlayedSlot(base);
+  if (slot != looked) g_next_try = {};
+  looked = slot;
   if (slot < 0) {
     g_slot = -1;
     return;
   }
   const bool other = slot != g_slot;
-  if (!other && !g_again && g_usable) return;
+  if (!other && !g_again && g_usable && g_writable && !g_not_loaded) return;
   const auto now = std::chrono::steady_clock::now();
   if (now < g_next_try) return;
   g_next_try = now + std::chrono::seconds(1);
   const Shop shop = ReadShop(ctx, base, marketplace);
   if (shop.items.empty() || shop.kits.empty()) return;
+  bool put = other || g_again;
   if (other || !g_usable) {
-    const auto file = ShelfFile(slot);
-    // A new game where a deleted one was: the old parts are not the new game's.
-    if (other && !SlotHasSave(slot)) packs::SetAside(file);
-    const packs::Loaded how = packs::Load(file, uint32_t(shop.items.size()), g_shelf);
-    static constexpr const char* kHow[] = {"read", "read, the version before", "new", "damaged, starts empty", "can't be opened"};
-    g_slot = slot;
-    g_usable = how != packs::Loaded::kUnreadable;
-    if (!g_usable) g_next_try = now + std::chrono::seconds(30);
-    REXLOG_INFO("Boom 5000: slot {}, its file: {}; {} items owned. The game has {} items, {} products, {} packs, {} rarities", slot,
-                kHow[size_t(how)], g_shelf.items.size(), shop.items.size(), shop.products.size(), shop.kits.size(), shop.periods.size());
+    ReadShelf(slot, other, shop);
+    put = put || g_usable;
+  } else if (!g_writable && packs::CanWrite(ShelfFile(slot))) {
+    REXLOG_INFO("Boom 5000: the file of slot {} can be written again", slot);
+    g_writable = put = true;
   }
+  if (NotLoaded(shop) < g_not_loaded) put = true;
+  // Until then: a file that can't be used, and items that are not loaded, a look every now and then.
+  if (!g_usable || !g_writable) {
+    g_next_try = now + std::chrono::seconds(30);
+  } else if (g_not_loaded) {
+    g_next_try = now + std::chrono::seconds(10);
+  }
+  if (!put) return;
   g_again = false;
   PutInventory(ctx, base, marketplace, shop);
   Tell(ctx, base, marketplace, kOnInventory, 1, kScriptInventory);  // this one gets 1 for good, as from sub_8297AFF0
@@ -397,11 +475,14 @@ void FollowSlot(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
 // A change of the shelf, only true when the file has it.
 template <typename Change>
 bool Keep(uint8_t* base, const Shop& shop, Change change) {
-  if (g_slot < 0 || PlayedSlot(base) != g_slot || !g_usable) return false;
+  if (g_slot < 0 || PlayedSlot(base) != g_slot || !g_usable || !g_writable) return false;
   packs::Shelf next = g_shelf;
   if (!change(next)) return false;
   if (!packs::Save(ShelfFile(g_slot), next, uint32_t(shop.items.size()))) {
-    REXLOG_WARN("Boom 5000: the file of slot {} can't be written, nothing is changed", g_slot);
+    REXLOG_WARN("Boom 5000: the file of slot {} can't be written, nothing is changed; no packs until it can", g_slot);
+    g_writable = false;
+    g_again = true;  // the next update takes the packs out of the game's list, before the machine looks for one again
+    g_next_try = {};
     return false;
   }
   g_shelf = std::move(next);
@@ -522,23 +603,43 @@ bool Give(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t item) {
   return true;
 }
 
-// Takes used boosts away, from the file and from the game's entry, which goes at 0. True when it did: the entry may be gone then.
-bool UseUp(PPCContext& ctx, uint8_t* base, uint32_t marketplace, uint32_t entry, int32_t count) {
-  if (!GuestPointer(entry) || count <= 0) return false;
-  const Shop shop = ReadShop(ctx, base, marketplace);
-  const uint32_t item = Load(base, entry + 0x08), place = shop.PlaceOf(base, item);
-  const auto use = [&](packs::Shelf& shelf) { return shelf.Remove(place, uint32_t(count)) > 0; };
-  if (place == kNowhere || !Keep(base, shop, use)) return false;
-  const uint32_t left = g_shelf.Amount(place);
-  REXLOG_INFO("Boom 5000: item {} used, {} left", place, left);
-  for (const uint32_t at : Places(base, marketplace, kInventory)) {
-    const uint32_t own = Load(base, at);
-    if (!GuestPointer(own) || Load(base, own + 0x08) != item) continue;
-    Store(base, own + 0x0C, left);
-    if (!left) CallNaming(ctx, base, GAME(sub_82A0B2E8), Load(base, marketplace + kInventory), own);
-    break;
+// A used boost, from the start of a vehicle in a race (82E44190). Only noted: the file, the shelf and the game's entry are changed
+// in the marketplace's next update, so nothing goes under the caller's feet, whatever thread it is on, and two at once both count.
+void NoteUse(uint8_t* base, uint32_t entry, int32_t count) {
+  if (!GuestPointer(entry) || count <= 0) return;
+  const uint32_t item = Load(base, entry + 0x08);
+  const bool same = std::this_thread::get_id() == g_update_thread.load();
+  REXLOG_INFO("Boom 5000: the game uses {} of item {:08X} up, on {} thread", count, item, same ? "the update's" : "another");
+  const std::lock_guard lock(g_uses_lock);
+  if (g_uses.size() < 64) g_uses.push_back({item, uint32_t(count)});
+}
+
+// Takes the used boosts away, from the file and from the game's entry, which goes at 0.
+void UseUp(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
+  std::vector<Use> uses;
+  {
+    const std::lock_guard lock(g_uses_lock);
+    if (g_uses.empty()) return;
+    uses.swap(g_uses);
   }
-  return true;
+  const Shop shop = ReadShop(ctx, base, marketplace);
+  for (const Use& one : uses) {
+    const uint32_t place = shop.PlaceOf(base, one.item);
+    const auto use = [&](packs::Shelf& shelf) { return shelf.Remove(place, one.count) > 0; };
+    if (place == kNowhere || !Keep(base, shop, use)) {
+      REXLOG_WARN("Boom 5000: item {} was used and not taken away", int32_t(place));
+      continue;
+    }
+    const uint32_t left = g_shelf.Amount(place);
+    REXLOG_INFO("Boom 5000: item {} used, {} left", place, left);
+    for (const uint32_t at : Places(base, marketplace, kInventory)) {
+      const uint32_t own = Load(base, at);
+      if (!GuestPointer(own) || Load(base, own + 0x08) != one.item) continue;
+      Store(base, own + 0x0C, left);
+      if (!left) CallNaming(ctx, base, GAME(sub_82A0B2E8), Load(base, marketplace + kInventory), own);
+      break;
+    }
+  }
 }
 
 void GiveAnswers(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
@@ -601,6 +702,11 @@ BOOM_PAGE(sub_82E1C170, "customization page updates")
 // The part of CGuiBehaviorLiveOpsCardReveal that opens the page with the cards; a failed check makes its next update close it.
 BOOM_PAGE(sub_83106440, "card page opens")
 
+// The buttons on the vehicle's card in the race menu (CGuiBehaviorRacingTeamCard, "Choose a vehicle"; vtable 821A45D8, slot 23 calls it
+// with the pressed button). "Equip Boost" is input 17: it asks the online check once and only then opens the boost page. The other
+// inputs (confirm, back, the blueprint) don't ask it, so answering it here changes nothing else.
+BOOM_PAGE(sub_828E2468, "race menu, a button on the vehicle's card")
+
 // CNetworkNodes::showNetworkErrorStatus, the scripts' check (r3 the player or -1, r4 whether to show the page, r5 and r6 where the
 // answers go). In the update's scripts only the machine and the customization station ask, both in the Academy; anywhere else the
 // check stays as it is. Its body asks sub_82983C40 like the pages.
@@ -657,7 +763,9 @@ REX_HOOK_RAW(sub_82992338) {
   const uint32_t marketplace = ctx.r3.u32;
   __imp__sub_82992338(ctx, base);
   if (!On() || !GuestPointer(marketplace) || Connected(ctx, base)) return;
+  g_update_thread = std::this_thread::get_id();
   EmptyLists(ctx, base, marketplace);
+  UseUp(ctx, base, marketplace);  // first, while the slot is still the one of the race
   FollowSlot(ctx, base, marketplace);
   GiveAnswers(ctx, base, marketplace);
 }
@@ -681,13 +789,11 @@ BOOM_SERVED(sub_829871E0, Open(ctx, base, ctx.r3.u32, ctx.r4.u32))
 // A pack as a gift from the story: r4 the pack's item.
 BOOM_SERVED(sub_829872F0, Give(ctx, base, ctx.r3.u32, ctx.r4.u32))
 
-// A boost is used up: r4 its inventory entry, r5 how many. It always returns -1, and without the server that is all it does.
+// A boost is used up: r4 its inventory entry, r5 how many. It always returns -1, and without the server that is all it does. Its only
+// caller is the start of the first local player's vehicle in an Action Pack race, once per start.
 extern "C" void __imp__sub_8297B160(PPCContext& __restrict ctx, uint8_t* base);
 REX_HOOK_RAW(sub_8297B160) {
-  if (On() && GuestPointer(ctx.r3.u32) && !Connected(ctx, base) && UseUp(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.s32)) {
-    ctx.r3.s64 = -1;
-    return;
-  }
+  if (On() && GuestPointer(ctx.r3.u32) && !Connected(ctx, base)) NoteUse(base, ctx.r4.u32, ctx.r5.s32);
   __imp__sub_8297B160(ctx, base);
 }
 
