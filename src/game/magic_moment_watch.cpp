@@ -42,7 +42,7 @@
 //
 // One vehicle or one for each player (2026-12-27, two players with one each saw "too many vehicles on the portal" in the
 // Academy): the check's own test, sub_829D80A0 (it leads to _errorType 9), allows as many vehicles as there are players,
-// and at most one while CClient's _gameMode is 1, the story, four in mode 2 (a race) and eight in mode 4. The portal menu
+// and at most one while CClient's _gameMode is 1, the story, four in mode 2 (a race) and eight in mode 4 (vehicle testing). The portal menu
 // follows the same rule (skylanders::SetOneVehicleForAll).
 //   0x83742E6C  global pointer to the CClient (its getter is sub_82892B90)
 //   +0xB0       _gameMode, +0xB4 in the title update's exe, whose CClient is 12 bytes bigger
@@ -237,7 +237,7 @@ void Watch(rex::memory::Memory* memory) {
   Clock::time_point since{};
   bool opened = false;
   bool vehicle_request = false, vehicle_opened = false;
-  Clock::time_point vehicle_since{};
+  Clock::time_point vehicle_since{}, vehicle_next{};
   std::optional<Clock::time_point> error_since, check_shown;
   bool wrong_vehicle = false;  // the error screen is a wrong vehicle's and opened the menu
   while (!g_stop.load()) {
@@ -282,6 +282,13 @@ void Watch(rex::memory::Memory* memory) {
     if (vehicle_request && !vehicle_opened && Clock::now() - vehicle_since >= kOpenDelay) {
       OpenVehicleMenu(memory, "the game asks for a vehicle");
       vehicle_opened = true;
+      vehicle_next = Clock::now();
+    }
+    // A race of two wants one from each player and names nobody: after the first one's the next is asked.
+    if (vehicle_request && vehicle_opened && Clock::now() - vehicle_next >= std::chrono::seconds(1)) {
+      vehicle_next = Clock::now();
+      const WantedVehicle wanted = CurrentWantedVehicle(memory);
+      skylanders::AskNextPlayerForVehicle(wanted.terrain, wanted.element);
     }
     if (player != waiting_for) {
       if (waiting_for && opened) skylanders::CloseAutoOpenedPortalMenu();
