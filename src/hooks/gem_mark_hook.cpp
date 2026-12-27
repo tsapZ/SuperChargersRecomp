@@ -35,7 +35,7 @@
 // data (CToyData: the toy id at +8). Every step is checked, and with any doubt the game's own message stays.
 //
 // From the code and the disc's files, not seen in a running game yet: the message part, and that the images keep their
-// files' names. The Academy's shop shows a gem's name and power before it is bought; that stays the gem's own.
+// files' names. The Academy's shop shows a gem's name and power before it is bought: shop_box_hook.cpp.
 
 #include "hooks/gem_mark_hook.h"
 
@@ -179,26 +179,25 @@ uint32_t TrackerNamed(const uint8_t* base, const Trackers& all, const std::strin
   return 0;
 }
 
-// The tracker of the one who joins from the gem of `found`, 0 to leave the message as it is.
-uint32_t JoinerTracker(const uint8_t* base, uint32_t found) {
+// The tracker of the one who joins from the gem of `found`, 0 to leave the texts as they are. `where`: which texts.
+uint32_t JoinerTracker(const uint8_t* base, uint32_t found, const char* where, std::string& joins) {
   const Trackers all = TrackersOf(base, Word(base, found + Fields().type));
   if (!all.items) {
-    REXLOG_WARN("Soul Gem mark: the game's list of Soul Gems isn't as expected, its message stays");
+    REXLOG_WARN("Soul Gem mark: the game's list of Soul Gems isn't as expected, its {} stays", where);
     return 0;
   }
   uint32_t place = 0;
   while (place < all.count && Word(base, all.items + 4 * place) != found) ++place;
   const std::string gem = superchargersrecomp::SoulGemAt(place);
   if (gem.empty()) return 0;
-  const std::string joins = skylanders::GemJoiner(gem);
+  joins = skylanders::GemJoiner(gem);
   const std::string key = skylanders::portal::run::NameKey(joins);
   if (key.empty() || key == skylanders::portal::run::NameKey(gem)) return 0;
   if (const uint32_t tracker = TrackerNamed(base, all, key)) {
-    REXLOG_INFO("Soul Gem mark: the message for {}'s gem shows {}", gem, joins);
-    skylanders::GemBoxNames(joins);  // the menu's own line would only cover it
+    REXLOG_INFO("Soul Gem mark: the {} for {}'s gem shows {}", where, gem, joins);
     return tracker;
   }
-  REXLOG_WARN("Soul Gem mark: no Soul Gem of {} loaded, the message for {}'s gem stays", joins, gem);
+  REXLOG_WARN("Soul Gem mark: no Soul Gem of {} loaded, the {} for {}'s gem stays", joins, where, gem);
   return 0;
 }
 
@@ -211,6 +210,12 @@ void InstallGemMark(const std::filesystem::path& rom_dir) { g_rom = rom_dir; }
 uint32_t GemTrackerOf(const uint8_t* base, std::string_view skylander) {
   const Trackers all = TrackersOf(base, kGemType);
   return all.items ? TrackerNamed(base, all, skylanders::portal::run::NameKey(skylander)) : 0;
+}
+
+uint32_t GemJoinerTracker(const uint8_t* base, uint32_t gem) {
+  if (!skylanders::run::GemsAreRandom() || !GuestPointer(gem) || Word(base, gem) != kGemTracker) return 0;
+  std::string joins;
+  return JoinerTracker(base, gem, "shop's window", joins);
 }
 
 void GemMarkFrame(uint8_t* base) {
@@ -280,7 +285,9 @@ REX_HOOK_RAW(sub_830C1518) {
   if (skylanders::run::GemsAreRandom()) {
     const uint32_t data = GuestPointer(ctx.r4.u32) ? Word(base, ctx.r4.u32 + 0x14) : 0;
     found = GuestPointer(data) ? Word(base, data + kMessageTracker) : 0;
-    if (GuestPointer(found) && Word(base, found) == kGemTracker) joiner = JoinerTracker(base, found);
+    std::string joins;
+    if (GuestPointer(found) && Word(base, found) == kGemTracker) joiner = JoinerTracker(base, found, "message", joins);
+    if (joiner) skylanders::GemBoxNames(joins);  // the menu's own line would only cover it
   }
   if (!joiner) {
     __imp__sub_830C1518(ctx, base);

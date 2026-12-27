@@ -19,6 +19,12 @@
 // filled and its box is open, buying goes to the run, and the gold is the run's coins as long as the box is up. The game
 // fills the stands each time the Academy loads, which is after every level.
 //
+// The other stands sell the game's own Soul Gems, and with random ones (run_gem_random) somebody else joins. The window gets
+// the stand's tracker (reward +0x18, a handle) and shows its names and texts, so from the window's opening until its answer the
+// tracker's seven shown fields are the joiner's (GemJoinerTracker) and then its own again, before the game sells it: what is
+// bought and saved stays the gem on the stand. Which code writes the window's texts wasn't found; that it reads these fields is a
+// guess until a run has shown it.
+//
 // Not with the title update's own exe: its trackers have other offsets. The page (portal_rex/run_shop.h) stays there.
 
 #include "hooks/shop_box_hook.h"
@@ -71,7 +77,9 @@ struct Spot {
 constexpr std::array<Spot, 3> kStands = {{{-47375.0f, 42408.0f}, {-47384.0f, 41957.0f}, {-47086.0f, 42748.0f}}};
 constexpr float kNear = 60.0f;
 constexpr uint32_t kItem = 0x40, kItemThing = 0x0C;        // a sale item of our own
-constexpr uint32_t kStandEntity = 0x10;
+constexpr uint32_t kStandEntity = 0x10, kStandReward = 0x1C, kRewardTracker = 0x18;
+// Of a Soul Gem's tracker: the ability's pictures, its names, the title, the description, the toy's data.
+constexpr std::array<uint32_t, 7> kShown = {0x78, 0x7C, 0x80, 0x84, 0x94, 0x98, 0x9C};
 constexpr uint32_t kTrackerFlags = 0x40, kTrackerPrice = 0x50;
 constexpr uint32_t kGold = 13;
 constexpr uint32_t kPurse = 0x821A8960, kPurseCounts = 0x08, kPursePlace = 0x0C;
@@ -91,6 +99,10 @@ std::atomic<bool> g_box{false};
 const Stand* g_filling = nullptr;
 const Stand* g_pressed = nullptr;
 bool g_answer = false;                 // in sub_8303F358 of a stand of ours
+uint32_t g_at_stand = 0;               // the stand sub_830459C0 runs for
+uint32_t g_lent = 0;                   // the Soul Gem whose shown fields are the joiner's right now
+std::array<uint32_t, kShown.size()> g_lent_own;
+std::string g_lent_level;
 
 struct Purse {
   uint32_t object = 0, gold = 0;  // the gold: what the game last wrote on it
@@ -102,9 +114,34 @@ uint32_t Load(const uint8_t* base, uint32_t at) { return rex::memory::load_and_s
 void Store(uint8_t* base, uint32_t at, uint32_t v) { rex::memory::store_and_swap<uint32_t>(base + at, v); }
 bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000 && !(v & 3); }
 
-bool Offered() {
+bool DiscExe() {
   static const bool disc = skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty();
-  return disc && superchargersrecomp::SellerWanted();
+  return disc;
+}
+bool Offered() { return DiscExe() && superchargersrecomp::SellerWanted(); }
+
+// The gem's own fields again.
+void TakeBack(uint8_t* base) {
+  if (!g_lent) return;
+  for (size_t i = 0; i < kShown.size(); ++i) Store(base, g_lent + kShown[i], g_lent_own[i]);
+  g_lent = 0;
+}
+
+// The window of a stand of the game's opens: for a random Soul Gem it shows who joins.
+void Lend(uint8_t* base, uint32_t stand) {
+  TakeBack(base);
+  if (!DiscExe() || !run::GemsAreRandom()) return;
+  const uint32_t reward = Load(base, stand + kStandReward);
+  const uint32_t handle = GuestPointer(reward) ? Load(base, reward + kRewardTracker) : 0;
+  const uint32_t gem = GuestPointer(handle) ? Load(base, handle + 0x14) : 0;
+  const uint32_t joiner = superchargersrecomp::GemJoinerTracker(base, gem);
+  if (!joiner) return;
+  for (size_t i = 0; i < kShown.size(); ++i) {
+    g_lent_own[i] = Load(base, gem + kShown[i]);
+    Store(base, gem + kShown[i], Load(base, joiner + kShown[i]));
+  }
+  g_lent = gem;
+  g_lent_level = skylanders::dev::ArchiveLevel();
 }
 
 // The run's coins on the purses, or the gold again.
@@ -206,6 +243,10 @@ void ShopStandsGone() {
   BoxGone();
 }
 
+void ShopWindowFrame(uint8_t* base) {
+  if (g_lent && skylanders::dev::ArchiveLevel() != g_lent_level) TakeBack(base);
+}
+
 }  // namespace superchargersrecomp
 
 REX_HOOK_RAW(sub_8303F7A8) {
@@ -241,7 +282,9 @@ REX_HOOK_RAW(sub_83032950) {
 
 REX_HOOK_RAW(sub_830459C0) {
   g_pressed = StandOf(ctx.r3.u32);
+  g_at_stand = ctx.r3.u32;
   __imp__sub_830459C0(ctx, base);
+  g_at_stand = 0;
   g_pressed = nullptr;
 }
 
@@ -253,11 +296,14 @@ REX_HOOK_RAW(sub_82EA29F0) {
     g_box = true;
     REXLOG_INFO("Shop: the box for {} opens, {} coins", g_pressed->skylander, g_coins.load());
     WritePurses(ctx, base, true);
+  } else if (g_at_stand) {
+    Lend(base, g_at_stand);
   }
   __imp__sub_82EA29F0(ctx, base);
 }
 
 REX_HOOK_RAW(sub_8303F358) {
+  TakeBack(base);
   const Stand* const stand = StandOf(ctx.r3.u32);
   if (!stand) return __imp__sub_8303F358(ctx, base);
   const uint32_t tracker = stand->tracker, flags = Load(base, tracker + kTrackerFlags + 8);  // +0x48, set for one just bought

@@ -17,4 +17,8 @@ void GemMarkFrame(uint8_t* base);
 // The game's tracker of a Skylander's Soul Gem (its catalog name), this game's own before an older one; 0: none loaded.
 uint32_t GemTrackerOf(const uint8_t* base, std::string_view skylander);
 
+// The tracker of who joins with the Soul Gem of this tracker while they bring random Skylanders, 0: the gem's own Skylander, no
+// Soul Gem, or nothing of the joiner loaded.
+uint32_t GemJoinerTracker(const uint8_t* base, uint32_t gem);
+
 }  // namespace superchargersrecomp

@@ -31,6 +31,7 @@
 #include "dev/where.h"
 #include "hooks/seller_hook.h"
 #include "hooks/gem_mark_hook.h"
+#include "hooks/shop_box_hook.h"
 #include "portal_rex/player_places.h"
 #include "portal/vv_save.h"
 #include "portal_rex/portal_menu.h"
@@ -215,6 +216,7 @@ extern "C" void __imp__sub_82F949B8(PPCContext& __restrict ctx, uint8_t* base);
 REX_HOOK_RAW(sub_82F949B8) {
   // Random Soul Gems (run_gem_random): the question mark in the gems (gem_mark_hook.cpp).
   superchargersrecomp::GemMarkFrame(base);
+  superchargersrecomp::ShopWindowFrame(base);
   const uint32_t component = ctx.r3.u32;
   const uint32_t entity = GuestPointer(component) ? Load32(base, component + 16) : 0;
   if (GuestPointer(entity)) {
