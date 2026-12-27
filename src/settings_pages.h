@@ -10,7 +10,8 @@
 
 namespace superchargersrecomp {
 
-// `open_all_settings` opens the SDK's list of every setting (the former F4 overlay).
-std::vector<skylanders::SettingsPage> BuildSettingsPages(std::function<void()> open_all_settings);
+// `open_all_settings` opens the SDK's list of every setting (the former F4 overlay). `title_update`: the game plays with its
+// title update, so what only the update has gets its row (Extras > Boom 5000 packs).
+std::vector<skylanders::SettingsPage> BuildSettingsPages(std::function<void()> open_all_settings, bool title_update);
 
 }  // namespace superchargersrecomp

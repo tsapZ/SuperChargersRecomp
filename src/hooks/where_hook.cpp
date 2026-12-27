@@ -180,6 +180,8 @@ std::string SoulGemAt(size_t place) {
   return GemName(place - 81 - (place > 84) - (place > 86));
 }
 
+const std::filesystem::path& UserDataRoot() { return g_user_data; }
+
 void InstallWhere(const std::filesystem::path& user_data_root) {
   skylanders::dev::WatchLevelArchives(&LevelOfArchive);
   skylanders::WatchSoulGems(&SoulGemOf);

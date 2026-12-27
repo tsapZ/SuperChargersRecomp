@@ -16,6 +16,13 @@
 #include "portal_rex/shared_progress_play.h"
 #include "portal_rex/mods.h"
 
+// Here and not in hooks/boom5000_hook.cpp, which only the title update's own exe has: the launcher asks the exe without the
+// update for the settings, and both read the same settings file.
+REXCVAR_DEFINE_BOOL(boom_5000, false, "Game",
+                    "Only with the title update: the Boom 5000 sells its packs for Gearbits again, without Xbox Live. What is in "
+                    "a pack is drawn by our own rule, with the rarities the game promises for it. The parts and boosts are kept "
+                    "per save slot");
+
 namespace superchargersrecomp {
 namespace {
 
@@ -639,8 +646,21 @@ SettingsPage ControlsPage() {
 }  // namespace
 
 // Extras: cheats (skylanders::CheatSetting: achievements wait while one is on).
-SettingsPage ExtrasPage() {
+SettingsPage ExtrasPage(bool title_update) {
   SettingsPage page{"Extras", "Extras", {}};
+  // hooks/boom5000_hook.cpp; no cheat, so it stands before them. From the next start on, like the slot's parts.
+  if (title_update) {
+    Setting boom{"boom_5000", "Boom 5000 packs", "Boom-5000-Pakete",
+                 "With the game's title update, the Boom 5000 in the Academy sells its packs for Gearbits again, "
+                 "without Xbox Live. What is in a pack is drawn by this port's own rule. The parts are kept beside "
+                 "your save, for each save slot.\nThe texts at the machine are in English or French only.",
+                 "Mit dem Update des Spiels verkauft die Boom 5000 in der Akademie ihre Pakete wieder f\xC3\xBCr Gearbits, "
+                 "ohne Xbox Live. Was in einem Paket ist, wird nach einer eigenen Regel dieses Ports ausgelost. Die "
+                 "Teile liegen neben deinem Spielstand, f\xC3\xBCr jeden Speicherplatz einzeln.\nDie Texte am Automaten sind "
+                 "auf Englisch, deutsche hat das Update nicht."};
+    boom.restart = true;
+    page.settings.push_back(std::move(boom));
+  }
   // The owner's wish (2026-11-03): every cheat below can be hidden (and is switched off then).
   page.settings.push_back(skylanders::ShowCheatsSetting());
   // Off: achievements unlock with cheats on too (on by default; Core of Light Discussion #79).
@@ -669,9 +689,9 @@ SettingsPage ExtrasPage() {
   return page;
 }
 
-std::vector<SettingsPage> BuildSettingsPages(std::function<void()> open_all_settings) {
+std::vector<SettingsPage> BuildSettingsPages(std::function<void()> open_all_settings, bool title_update) {
   std::vector<SettingsPage> pages = {GraphicsPage(), FrameRatePage(), GamePage(), PortalPage(),
-                                     ControlsPage(), ExtrasPage(), skylanders::ModsPage("superchargers")};
+                                     ControlsPage(), ExtrasPage(title_update), skylanders::ModsPage("superchargers")};
   SettingsPage advanced{"Advanced", "Erweitert", {}};
   Setting all;
   all.en = "All settings (for developers)";
