@@ -437,6 +437,27 @@ void ReadShelf(int slot, bool other, const Shop& shop) {
   }
 }
 
+// Was there a save of the played slot, and is it gone now? Deleting one in the game's menu leaves the slot's number as it is
+// (sub_82E2B4E8 picks the slot and asks for the deletion; nothing found sets it back to -1), so a new game in the same slot would
+// look like the old one. Only a save seen before counts: a new game has none until its first save. Two looks, two seconds apart,
+// so a save that is just being replaced is never taken for a deleted one.
+bool SaveDeleted(int slot, bool other) {
+  static std::chrono::steady_clock::time_point next{};
+  static bool seen = false;
+  static int misses = 0;
+  if (other) seen = false, misses = 0, next = {};
+  if (other || (g_shelf.items.empty() && g_shelf.waits.empty())) return false;  // nothing to put aside
+  const auto now = std::chrono::steady_clock::now();
+  if (now < next) return false;
+  next = now + std::chrono::seconds(2);
+  if (SlotHasSave(slot)) {
+    seen = true;
+    misses = 0;
+    return false;
+  }
+  return seen && ++misses >= 2;
+}
+
 // Follows the played slot: another one, or the same after the menu, reads its file. Without a slot the last list stays.
 void FollowSlot(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
   static int looked = -1;  // the slot g_next_try is for
@@ -446,6 +467,11 @@ void FollowSlot(PPCContext& ctx, uint8_t* base, uint32_t marketplace) {
   if (slot < 0) {
     g_slot = -1;
     return;
+  }
+  if (SaveDeleted(slot, slot != g_slot)) {
+    REXLOG_INFO("Boom 5000: the save of slot {} was deleted, its parts go aside", slot);
+    g_slot = -1;  // as another slot from here on: ReadShelf looks once more whether there is a save
+    g_next_try = {};
   }
   const bool other = slot != g_slot;
   if (!other && !g_again && g_usable && g_writable && !g_not_loaded) return;
