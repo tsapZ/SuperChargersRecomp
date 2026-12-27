@@ -40,6 +40,13 @@
 // prompt names the terrain from +0x54 ("LAND-FAHRZEUG"). Both open the menu on that terrain's
 // vehicles now; the wrong-vehicle screen no longer opens the portal check.
 //
+// One vehicle or one for each player (2026-12-27, two players with one each saw "too many vehicles on the portal" in the
+// Academy): the check's own test, sub_829D80A0 (it leads to _errorType 9), allows as many vehicles as there are players,
+// and at most one while CClient's _gameMode is 1, the story, four in mode 2 (a race) and eight in mode 4. The portal menu
+// follows the same rule (skylanders::SetOneVehicleForAll).
+//   0x83742E6C  global pointer to the CClient (its getter is sub_82892B90)
+//   +0xB0       _gameMode, +0xB4 in the title update's exe, whose CClient is 12 bytes bigger
+//
 // Polling instead of a mid-asm hook keeps the generated code untouched and costs three guest
 // reads every 30 ms. It only reads: every address is checked to be committed guest memory before
 // it is touched, and implausible values are ignored, so a stale pointer can't do harm.
@@ -79,12 +86,13 @@ struct FieldOffsets {
   uint32_t reason;
   uint32_t error_type;
   uint32_t player;
+  uint32_t game_mode;  // the CClient's
 };
 
 const FieldOffsets& Fields() {
   static const FieldOffsets fields = skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty()
-                                         ? FieldOffsets{0x168, 0x1F8, 0x1FC}
-                                         : FieldOffsets{0x16C, 0x208, 0x20C};
+                                         ? FieldOffsets{0x168, 0x1F8, 0x1FC, 0xB0}
+                                         : FieldOffsets{0x16C, 0x208, 0x20C, 0xB4};
   return fields;
 }
 constexpr uint32_t kStateZoomOut = 3;
@@ -104,6 +112,9 @@ constexpr uint32_t kErrorVehicleWrongType = 11;
 // The vehicle the game wants (see the top of this file).
 constexpr uint32_t kVehicleManagerInstance = 0x83771990;
 constexpr uint32_t kRequiredElementOffset = 0x50;
+// The game's mode (see the top of this file).
+constexpr uint32_t kClientInstance = 0x83742E6C;
+constexpr uint32_t kGameModeStory = 1;
 constexpr uint32_t kRequiredTypeOffset = 0x54;
 // The error screen must stay this long before the portal check opens, and if it was closed with
 // the error still up, it comes back after a while.
@@ -208,6 +219,19 @@ void OpenVehicleMenu(rex::memory::Memory* memory, const char* why) {
   skylanders::AutoOpenPortalMenuForVehicle(0, wanted.terrain, wanted.element);
 }
 
+// Tells the portal menu when the story begins or ends: one vehicle for all players, or one for each.
+void FollowGameMode(rex::memory::Memory* memory) {
+  static uint32_t s_mode = 0;  // watcher thread only
+  const auto client = ReadGuest32(memory, kClientInstance);
+  if (!client || !*client) return;
+  const auto mode = ReadGuest32(memory, *client + Fields().game_mode);
+  if (!mode || *mode > 16 || *mode == s_mode) return;
+  s_mode = *mode;
+  REXLOG_INFO("Magic moment: game mode {}, {}", *mode,
+              *mode == kGameModeStory ? "one vehicle for all players" : "a vehicle for each player");
+  skylanders::SetOneVehicleForAll(*mode == kGameModeStory);
+}
+
 void Watch(rex::memory::Memory* memory) {
   std::optional<uint32_t> waiting_for;  // player whose prompt is up
   Clock::time_point since{};
@@ -217,6 +241,7 @@ void Watch(rex::memory::Memory* memory) {
   std::optional<Clock::time_point> error_since, check_shown;
   bool wrong_vehicle = false;  // the error screen is a wrong vehicle's and opened the menu
   while (!g_stop.load()) {
+    FollowGameMode(memory);
     if (const auto error = CurrentError(memory)) {
       const auto now = Clock::now();
       if (!error_since) error_since = now;
