@@ -441,12 +441,14 @@ SettingsPage GamePage() {
       {"figure_intro_seconds", "Skylander intro", "Skylander-Vorstellung",
        "When a Skylander comes onto the portal, the game shows it with its name before you can play.\n"
        "Original: about 3 to 4 seconds.\n"
-       "Short: 1.5 seconds. Changing figures is about twice as quick.",
+       "Short: 1.5 seconds. Changing figures is about twice as quick.\n"
+       "Off: no intro. Your Skylander only jumps into the level.",
        "Wenn ein Skylander aufs Portal kommt, zeigt ihn das Spiel mit Namen, bevor man spielen "
        "kann.\n"
        "Original: etwa 3 bis 4 Sekunden.\n"
-       "Kurz: 1,5 Sekunden, der Figurwechsel geht etwa doppelt so schnell.",
-       {{"0", "Original", "Original"}, {"1.5", "Short", "Kurz"}}});
+       "Kurz: 1,5 Sekunden, der Figurwechsel geht etwa doppelt so schnell.\n"
+       "Aus: keine Vorstellung, dein Skylander springt nur noch ins Level.",
+       {{"0", "Original", "Original"}, {"1.5", "Short", "Kurz"}, {"0.1", "Off", "Aus"}}});
   page.settings.push_back(skylanders::MovieSkipSetting());
   page.settings.push_back(skylanders::AchievementsSetting());
   page.settings.push_back(skylanders::DiscordPresenceSetting());
