@@ -218,7 +218,7 @@ class SuperchargersrecompApp : public rex::ReXApp {
     // For the launcher (Core of Light): the settings menu's pages with their values as a file,
     // then quit, before a window opens (--settings_schema, settings_schema.h).
     skylanders::WriteSettingsSchemaIfRequested(
-        config, [] { return superchargersrecomp::BuildSettingsPages([] {}); }, settings_path_);
+        config, [this] { return superchargersrecomp::BuildSettingsPages([] {}, PlaysTitleUpdate()); }, settings_path_);
     // For the launcher: the title music from the disc as a file, then quit (--export_title_music).
     skylanders::ExportTitleMusicIfRequested(game_data_root(), TitleMusic());
   }
@@ -356,7 +356,7 @@ class SuperchargersrecompApp : public rex::ReXApp {
           const auto key = rex::ui::ParseVirtualKey(rex::cvar::GetFlagByName("bind_settings"));
           rex::ui::KeyEvent event(nullptr, key, 1, false, false, false, false, false);
           rex::ui::ProcessKeyEvent(event);
-        }),
+        }, PlaysTitleUpdate()),
         settings_path_);
     // The controls page shows the menu buttons on the game's own controller picture.
     skylanders::SetControllerPicture(superchargersrecomp::ControllerPictureLayout());
@@ -472,6 +472,19 @@ class SuperchargersrecompApp : public rex::ReXApp {
   }
 
  private:
+  // Does the game play with its title update? The update's own exe always does. The other one hands over at its start when the
+  // update folder holds the update for this disc and the update's exe is there (OnPostInitLogging), so it only has to know it
+  // when the launcher asks for the settings.
+  bool PlaysTitleUpdate() const {
+    if (!skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty()) return true;
+    std::error_code ec;
+    if (!skylanders::SettingsSchemaRequested() || !std::filesystem::is_regular_file(update_folder_ / "default.xexp", ec)) return false;
+    const auto disc = skylanders::xex::VerifyXex(game_data_root_ / "default.xex", SKYLANDERS_XEX_SHA256);
+    const auto choice = skylanders::xex::ChooseTitleUpdate(update_folder_, disc.actual_sha256, SKYLANDERS_XEX_SHA256,
+                                                           OwnExeName(), update_mounted_);
+    return !choice.exe.empty() && skylanders::xex::SiblingBuildPresent(choice.exe);
+  }
+
   // Sets a setting's default without overriding what the user put in the settings file.
   static void SetDefault(std::string_view name, std::string_view value) {
     // A skip because the settings file or the command line set it (a higher source) is no failure.

@@ -38,9 +38,8 @@
 #include "game/boom_packs.h"
 #include "hooks/where_hook.h"
 
-REXCVAR_DEFINE_BOOL(boom_5000, false, "Game",
-                    "The Boom 5000 of the title update sells its packs for Gearbits again, without Xbox Live. What is in a pack is drawn "
-                    "by our own rule, with the rarities the game promises for it. The parts and boosts are kept per save slot");
+// Defined in settings_pages.cpp: the exe without the update has it too, it tells the launcher the settings.
+REXCVAR_DECLARE(bool, boom_5000);
 
 // The heap for a new object, as the game's own callers ask for it: r3 the word at 8375262C.
 extern "C" void sub_82470750(PPCContext& __restrict ctx, uint8_t* base);
@@ -105,7 +104,11 @@ thread_local int t_pages = 0;
 uint32_t Load(uint8_t* base, uint32_t at) { return rex::memory::load_and_swap<uint32_t>(base + at); }
 void Store(uint8_t* base, uint32_t at, uint32_t value) { rex::memory::store_and_swap<uint32_t>(base + at, value); }
 bool GuestPointer(uint32_t v) { return v >= 0x40000000 && v < 0xC0000000; }
-bool On() { return REXCVAR_GET(boom_5000); }
+// From the start on and for the whole run: switched off in the menu while a pack opens, the card page would wait for its answer for ever.
+bool On() {
+  static const bool on = REXCVAR_GET(boom_5000);
+  return on;
+}
 
 // Calls into the game from a hook, on a frame below the caller's; every register and the floating-point mode are as before
 // afterwards (as in seller_hook.cpp).
