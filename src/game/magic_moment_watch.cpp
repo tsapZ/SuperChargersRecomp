@@ -63,6 +63,7 @@
 #include <rex/system/xmemory.h>
 
 #include "guest_memory.h"
+#include "hooks/where_hook.h"
 #include "portal_rex/portal_menu.h"
 #include "xex/title_update.h"
 
@@ -219,17 +220,22 @@ void OpenVehicleMenu(rex::memory::Memory* memory, const char* why) {
   skylanders::AutoOpenPortalMenuForVehicle(0, wanted.terrain, wanted.element);
 }
 
-// Tells the portal menu when the story begins or ends: one vehicle for all players, or one for each.
+// Tells the portal menu when the story begins or ends: one vehicle for all players, or one for each. The title and its race
+// menus have the story's mode as well, but there each player picks a vehicle for the race.
 void FollowGameMode(rex::memory::Memory* memory) {
-  static uint32_t s_mode = 0;  // watcher thread only
+  static uint32_t s_mode = 0;     // watcher thread only
+  static bool s_on_title = true;  // the same
   const auto client = ReadGuest32(memory, kClientInstance);
   if (!client || !*client) return;
   const auto mode = ReadGuest32(memory, *client + Fields().game_mode);
-  if (!mode || *mode > 16 || *mode == s_mode) return;
+  const bool on_title = superchargersrecomp::OnTitle();
+  if (!mode || *mode > 16 || (*mode == s_mode && on_title == s_on_title)) return;
   s_mode = *mode;
-  REXLOG_INFO("Magic moment: game mode {}, {}", *mode,
-              *mode == kGameModeStory ? "one vehicle for all players" : "a vehicle for each player");
-  skylanders::SetOneVehicleForAll(*mode == kGameModeStory);
+  s_on_title = on_title;
+  const bool story = *mode == kGameModeStory && !on_title;
+  REXLOG_INFO("Magic moment: game mode {}{}, {}", *mode, on_title ? " on the title" : "",
+              story ? "one vehicle for all players" : "a vehicle for each player");
+  skylanders::SetOneVehicleForAll(story);
 }
 
 void Watch(rex::memory::Memory* memory) {

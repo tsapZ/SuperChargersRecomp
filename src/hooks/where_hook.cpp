@@ -14,6 +14,7 @@
 #include "hooks/where_hook.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -40,6 +41,8 @@
 #include "portal_rex/soul_gems.h"
 
 namespace {
+
+std::atomic<bool> g_on_title{true};  // the title's map was the last one loaded (NoteMapLoad)
 
 uint32_t Load32(uint8_t* base, uint32_t address) { return rex::memory::load_and_swap<uint32_t>(base + address); }
 float LoadFloat(uint8_t* base, uint32_t address) { return rex::memory::load_and_swap<float>(base + address); }
@@ -182,6 +185,8 @@ std::string SoulGemAt(size_t place) {
 
 const std::filesystem::path& UserDataRoot() { return g_user_data; }
 
+bool OnTitle() { return g_on_title.load(); }
+
 void InstallWhere(const std::filesystem::path& user_data_root) {
   skylanders::dev::WatchLevelArchives(&LevelOfArchive);
   skylanders::WatchSoulGems(&SoulGemOf);
@@ -284,6 +289,7 @@ std::string LastPart(std::string_view map) {
 void NoteMapLoad(std::string_view map, bool same) {
   const std::string name = LastPart(map);
   if (name.empty()) return;
+  g_on_title.store(name == "mainmenubackground");
   const std::string level = skylanders::dev::CurrentLevel();
   REXLOG_INFO("Level start: map {} loaded{}, the level was {}", name, same ? " again" : "", level.empty() ? "none" : level);
   if (name == "mainmenubackground") {

@@ -15,6 +15,9 @@ namespace superchargersrecomp {
 // Soul Gem run, Core of Light #71).
 void InstallWhere(const std::filesystem::path& user_data_root);
 
+// Whether the title is up, or the race menus behind it: their map (mainmenubackground) was the last one loaded. Any thread.
+bool OnTitle();
+
 // The folder InstallWhere was given: the saves, and our own files beside them.
 const std::filesystem::path& UserDataRoot();
 
