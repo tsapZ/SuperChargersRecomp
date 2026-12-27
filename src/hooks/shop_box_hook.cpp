@@ -101,7 +101,7 @@ const Stand* g_pressed = nullptr;
 bool g_answer = false;                 // in sub_8303F358 of a stand of ours
 uint32_t g_at_stand = 0;               // the stand sub_830459C0 runs for
 uint32_t g_lent = 0;                   // the Soul Gem whose shown fields are the joiner's right now
-std::array<uint32_t, kShown.size()> g_lent_own;
+std::array<uint32_t, kShown.size()> g_lent_own, g_lent_shown;  // what it had, and what stands there now
 std::string g_lent_level;
 
 struct Purse {
@@ -120,10 +120,12 @@ bool DiscExe() {
 }
 bool Offered() { return DiscExe() && superchargersrecomp::SellerWanted(); }
 
-// The gem's own fields again.
+// The gem's own fields again, each only where ours still stands: after a level change its memory may be something else's.
 void TakeBack(uint8_t* base) {
   if (!g_lent) return;
-  for (size_t i = 0; i < kShown.size(); ++i) Store(base, g_lent + kShown[i], g_lent_own[i]);
+  for (size_t i = 0; i < kShown.size(); ++i) {
+    if (Load(base, g_lent + kShown[i]) == g_lent_shown[i]) Store(base, g_lent + kShown[i], g_lent_own[i]);
+  }
   g_lent = 0;
 }
 
@@ -138,7 +140,8 @@ void Lend(uint8_t* base, uint32_t stand) {
   if (!joiner) return;
   for (size_t i = 0; i < kShown.size(); ++i) {
     g_lent_own[i] = Load(base, gem + kShown[i]);
-    Store(base, gem + kShown[i], Load(base, joiner + kShown[i]));
+    g_lent_shown[i] = Load(base, joiner + kShown[i]);
+    Store(base, gem + kShown[i], g_lent_shown[i]);
   }
   g_lent = gem;
   g_lent_level = skylanders::dev::ArchiveLevel();
