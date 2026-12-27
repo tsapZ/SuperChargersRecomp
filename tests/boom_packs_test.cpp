@@ -1,5 +1,5 @@
 // Tests for game/boom_packs.cpp, without the game: the draw's counts, guarantees and periods, and what happens with a cut-off, an
-// empty, a changed or a foreign file. Not part of the game's build. From a developer prompt in the repository's folder:
+// empty, a changed, a foreign, a write-protected file or one of another version. Not part of the game's build. From a developer prompt in the repository's folder:
 //   cl /std:c++20 /EHsc /W4 /Isrc tests\boom_packs_test.cpp src\game\boom_packs.cpp && boom_packs_test
 
 #include <algorithm>
@@ -55,6 +55,9 @@ void DrawTest() {
       for (int rarity = 0; rarity < 6; ++rarity) {
         const auto wanted = std::count(pack->guaranteed.begin(), pack->guaranteed.end(), rarity);
         CHECK(std::count_if(cards.begin(), cards.end(), [&](const Card& c) { return c.rarity == rarity; }) >= wanted);
+        // "Guarantees: 3 Rare Parts": parts, not boosts of that rarity.
+        if (pack->boosts_only || rarity < 3) continue;
+        CHECK(std::count_if(cards.begin(), cards.end(), [&](const Card& c) { return c.rarity == rarity && c.item >= 10; }) >= wanted);
       }
       for (size_t k = 0; k < cards.size(); ++k) {
         const bool boost = cards[k].item < 10;
@@ -97,6 +100,9 @@ void OddDataTest() {
   CHECK(cards.size() == 8);
   CHECK(std::count_if(cards.begin(), cards.end(), [](const Card& c) { return c.duplicate; }) == 7);
   CHECK(Draw(kSmall, {{3, 1, 2, false}}, kPeriods, shelf, random).empty());  // boosts only, and there is none
+  // A guaranteed rarity that only boosts have.
+  const auto boosts = Draw({2, false, {4, 4}}, {{1, 5, 4, true}, {2, 1, 3, false}}, {}, shelf, random);
+  CHECK(boosts.size() == 2 && boosts[0].item == 1 && boosts[1].item == 1);
 }
 
 Shelf Sample() {
@@ -156,12 +162,16 @@ void FileTest() {
 
   // Cut off, empty and foreign: the version before it counts, and the file is kept aside.
   const std::string whole = Get(file);
+  int number = 0;
   for (const std::string& bad : {whole.substr(0, whole.size() / 2), std::string(), std::string("not ours\n")}) {
     Put(file, bad);
     CHECK(Load(file, kItems, shelf) == Loaded::kFromBackup && shelf == first);
-    CHECK(Get(damaged) == bad);
+    fs::path kept = damaged;  // each one stays, none in the place of an older one
+    if (++number > 1) kept += "." + std::to_string(number);
+    CHECK(fs::exists(kept) && Get(kept) == bad);
     CHECK(!fs::exists(file));
   }
+  CHECK(Get(damaged) == whole.substr(0, whole.size() / 2));
   Put(file, "");
   Put(backup, "x");
   CHECK(Load(file, kItems, shelf) == Loaded::kDamaged && shelf == Shelf{});
@@ -172,12 +182,79 @@ void FileTest() {
   CHECK(Load(file, kItems, shelf) == Loaded::kUnreadable);
   CHECK(fs::is_directory(file));
 
-  // A new game in the slot.
+  // A new game in the slot, twice: what the first one left stays too.
   fs::remove_all(folder);
+  const fs::path old = folder / "boom5000" / "slot_0.txt.old", old2 = folder / "boom5000" / "slot_0.txt.old.2", old3 = folder / "boom5000" / "slot_0.txt.old.3";
+  CHECK(SetAside(file));  // nothing there
   CHECK(Save(file, first, kItems) && Save(file, second, kItems));
-  SetAside(file);
+  CHECK(SetAside(file));
   CHECK(Load(file, kItems, shelf) == Loaded::kNew);
-  CHECK(FromText(Get(folder / "boom5000" / "slot_0.txt.old"), kItems) == second);
+  CHECK(FromText(Get(old), kItems) == second && FromText(Get(old2), kItems) == first);
+  CHECK(Save(file, {}, kItems));
+  CHECK(SetAside(file));
+  CHECK(FromText(Get(old), kItems) == second && FromText(Get(old3), kItems) == Shelf{});
+  fs::remove_all(folder);
+}
+
+// A file with the items of a game with another list, or of a later version: nothing is moved, nothing is written.
+void OtherListTest() {
+  namespace fs = std::filesystem;
+  const fs::path folder = fs::temp_directory_path() / "boom_packs_test_list";
+  fs::remove_all(folder);
+  const fs::path file = folder / "slot_0.txt", backup = folder / "slot_0.txt.bak";
+  const auto files = [&] { return std::distance(fs::directory_iterator(folder), fs::directory_iterator()); };
+  Shelf shelf;
+  CHECK(Save(file, Sample(), kItems) && Save(file, {}, kItems));
+  const std::string now = Get(file), before = Get(backup);
+  CHECK(Load(file, kItems + 1, shelf) == Loaded::kOtherList && shelf == Shelf{});
+  CHECK(files() == 2 && Get(file) == now && Get(backup) == before);
+  CHECK(Load(file, kItems, shelf) == Loaded::kRead);  // with the right game again
+
+  fs::remove(file);  // only the version before it is left
+  CHECK(Load(file, kItems + 1, shelf) == Loaded::kOtherList && shelf == Shelf{});
+  CHECK(files() == 1 && Get(backup) == before);
+
+  // A later version of the file, whole: "SuperChargers packs 2" with a line this one doesn't know.
+  const std::string later = "SuperChargers packs 2\nlist 60\nmore 1\nsum AD87FF94\n";
+  Put(file, later);
+  CHECK(Load(file, kItems, shelf) == Loaded::kOtherList && shelf == Shelf{});
+  CHECK(Get(file) == later && files() == 2);
+  // The same with a wrong sum is a damaged one.
+  Put(file, "SuperChargers packs 2\nlist 60\nmore 1\nsum 00000000\n");
+  CHECK(Load(file, kItems, shelf) == Loaded::kFromBackup && shelf == Sample());
+  fs::remove_all(folder);
+}
+
+void WriteProtectedTest() {
+  namespace fs = std::filesystem;
+  const fs::path folder = fs::temp_directory_path() / "boom_packs_test_ro";
+  const fs::path file = folder / "boom5000" / "slot_0.txt", backup = folder / "boom5000" / "slot_0.txt.bak";
+  const auto protect = [](const fs::path& p, bool on) {
+    // All three: with fewer Windows leaves the read-only mark as it is.
+    const fs::perms write = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+    fs::permissions(p, write, on ? fs::perm_options::remove : fs::perm_options::add);
+  };
+  for (const fs::path& p : {file, backup}) {
+    if (fs::exists(p)) protect(p, false);
+  }
+  fs::remove_all(folder);
+  CHECK(CanWrite(file));  // makes the folder
+  CHECK(fs::exists(file.parent_path()) && fs::is_empty(file.parent_path()));
+  CHECK(Save(file, Sample(), kItems) && Save(file, Sample(), kItems));
+  CHECK(CanWrite(file));
+  for (const fs::path& p : {file, backup}) {
+    protect(p, true);
+    CHECK(!CanWrite(file));
+    protect(p, false);
+    CHECK(CanWrite(file));
+  }
+  Shelf shelf;
+  CHECK(Load(file, kItems, shelf) == Loaded::kRead && shelf == Sample());
+  // A file where the folder should be: neither written nor harmed.
+  fs::remove_all(folder);
+  Put(folder, "a file");
+  CHECK(!CanWrite(file) && !Save(file, Sample(), kItems));
+  CHECK(Get(folder) == "a file");
   fs::remove_all(folder);
 }
 
@@ -189,6 +266,8 @@ int main() {
   OddDataTest();
   TextTest();
   FileTest();
+  OtherListTest();
+  WriteProtectedTest();
   std::printf(g_failed ? "%d checks failed\n" : "all good\n", g_failed);
   return g_failed ? 1 : 0;
 }

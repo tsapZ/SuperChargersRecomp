@@ -8,9 +8,16 @@
 #include <system_error>
 #include <tuple>
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace superchargersrecomp::packs {
 namespace {
 
+constexpr std::string_view kAnyHeader = "SuperChargers packs ";  // then the version of the file
 constexpr std::string_view kHeader = "SuperChargers packs 1";
 constexpr size_t kMostText = 64 * 1024;
 
@@ -27,6 +34,22 @@ std::string SumLine(std::string_view text) {
   char line[24];
   std::snprintf(line, sizeof(line), "sum %08X\n", unsigned(Crc32(text)));
   return line;
+}
+
+// The text without its last line, when that is the right sum of it.
+std::optional<std::string_view> Body(std::string_view text) {
+  if (text.size() < 2 || text.size() > kMostText || text.back() != '\n') return std::nullopt;
+  const size_t cut = text.rfind('\n', text.size() - 2);
+  if (cut == std::string_view::npos) return std::nullopt;
+  const std::string_view body = text.substr(0, cut + 1);
+  if (text.substr(cut + 1) != SumLine(body)) return std::nullopt;
+  return body;
+}
+
+// Whole and written by us, whatever list or version it is of.
+bool Ours(std::string_view text) {
+  const auto body = Body(text);
+  return body && body->starts_with(kAnyHeader);
 }
 
 // "<word> <number> <number>": the numbers behind the word, all of the line used.
@@ -66,6 +89,47 @@ Found ReadAll(const std::filesystem::path& file, std::string& text) {
   if (in.bad()) return Found::kClosed;
   text.resize(size_t(in.gcount()));
   return Found::kText;
+}
+
+// To the disk and not only to the system's memory, so that a power cut after the rename can't leave a file of zeros. The same as
+// the shared library's portal/flush_to_disk.h; written here so that this file and its test need nothing else.
+bool WriteThrough(const std::filesystem::path& file, std::string_view text) {
+#ifdef _WIN32
+  std::FILE* out = nullptr;
+  if (_wfopen_s(&out, file.c_str(), L"wb") != 0) out = nullptr;
+#else
+  std::FILE* out = std::fopen(file.c_str(), "wb");
+#endif
+  if (!out) return false;
+  bool good = std::fwrite(text.data(), 1, text.size(), out) == text.size() && std::fflush(out) == 0;
+#ifdef _WIN32
+  good = good && _commit(_fileno(out)) == 0;
+#else
+  good = good && fsync(fileno(out)) == 0;
+#endif
+  return std::fclose(out) == 0 && good;
+}
+
+// Moves `from` to the first free one of <file><ending>, <file><ending>.2, .3 and so on. True as well when there is no `from`.
+bool MoveAside(const std::filesystem::path& from, const std::filesystem::path& file, const std::string& ending) {
+  std::error_code ec;
+  if (std::filesystem::symlink_status(from, ec).type() == std::filesystem::file_type::not_found) return true;
+  for (int number = 1; number < 1000; ++number) {
+    const auto to = With(file, (number == 1 ? ending : ending + "." + std::to_string(number)).c_str());
+    if (std::filesystem::symlink_status(to, ec).type() != std::filesystem::file_type::not_found) continue;
+    std::filesystem::rename(from, to, ec);
+    return !ec;
+  }
+  return false;
+}
+
+// Missing, or a file with the owner's right to write.
+bool MayChange(const std::filesystem::path& file) {
+  std::error_code ec;
+  const auto status = std::filesystem::status(file, ec);
+  if (status.type() == std::filesystem::file_type::not_found) return true;
+  return !ec && std::filesystem::is_regular_file(status) &&
+         (status.permissions() & std::filesystem::perms::owner_write) != std::filesystem::perms::none;
 }
 
 }  // namespace
@@ -110,7 +174,7 @@ std::vector<Card> Draw(const Pack& pack, const std::vector<Product>& products, c
   std::vector<Card> cards;
   if (fits.empty() || pack.cards <= 0) return cards;
 
-  const auto draw = [&](int rarity) {
+  const auto draw = [&](int rarity, bool part) {
     // The rarity asked for, else the next lower one that has something, else the lowest there is.
     int best = -1, lowest = fits.front()->rarity;
     for (const Product* p : fits) {
@@ -118,9 +182,10 @@ std::vector<Card> Draw(const Pack& pack, const std::vector<Product>& products, c
       lowest = std::min(lowest, p->rarity);
     }
     if (best < 0) best = lowest;
+    part = part && std::any_of(fits.begin(), fits.end(), [&](const Product* p) { return p->rarity == best && !p->boost; });
     std::vector<const Product*> all, other;
     for (const Product* p : fits) {
-      if (p->rarity != best) continue;
+      if (p->rarity != best || (part && p->boost)) continue;
       all.push_back(p);
       // No card twice in one pack while there is another one of this rarity.
       if (std::none_of(cards.begin(), cards.end(), [&](const Card& c) { return c.item == p->item; })) other.push_back(p);
@@ -132,7 +197,7 @@ std::vector<Card> Draw(const Pack& pack, const std::vector<Product>& products, c
   };
 
   for (const int rarity : pack.guaranteed) {
-    if (int(cards.size()) < pack.cards) draw(rarity);
+    if (int(cards.size()) < pack.cards) draw(rarity, true);
   }
   int usual = 0;
   std::vector<Period> due;
@@ -157,7 +222,7 @@ std::vector<Card> Draw(const Pack& pack, const std::vector<Product>& products, c
       shelf.waits[period.rarity] = 0;
       found = true;
     }
-    draw(rarity);
+    draw(rarity, false);
   }
   std::stable_sort(cards.begin(), cards.end(), [](const Card& a, const Card& b) { return a.rarity < b.rarity; });
   return cards;
@@ -172,15 +237,11 @@ std::string ToText(const Shelf& shelf, uint32_t item_count) {
 }
 
 std::optional<Shelf> FromText(std::string_view text, uint32_t item_count) {
-  if (text.empty() || text.size() > kMostText || text.back() != '\n') return std::nullopt;
-  const size_t cut = text.rfind('\n', text.size() - 2);
-  if (cut == std::string_view::npos) return std::nullopt;
-  const std::string_view body = text.substr(0, cut + 1);
-  if (text.substr(cut + 1) != SumLine(body)) return std::nullopt;
-
+  const auto body = Body(text);
+  if (!body) return std::nullopt;
   Shelf shelf;
   size_t number = 0;
-  for (std::string_view rest = body; !rest.empty(); ++number) {
+  for (std::string_view rest = *body; !rest.empty(); ++number) {
     const size_t end = rest.find('\n');
     const std::string_view line = rest.substr(0, end);
     rest.remove_prefix(end + 1);
@@ -211,9 +272,8 @@ Loaded Load(const std::filesystem::path& file, uint32_t item_count, Shelf& shelf
       shelf = std::move(*read);
       return Loaded::kRead;
     }
-    std::error_code ec;
-    std::filesystem::rename(file, With(file, ".damaged"), ec);
-    if (ec) return Loaded::kUnreadable;
+    if (Ours(text)) return Loaded::kOtherList;
+    if (!MoveAside(file, file, ".damaged")) return Loaded::kUnreadable;
   }
   const Found before = ReadAll(With(file, ".bak"), text);
   if (before == Found::kClosed) return Loaded::kUnreadable;
@@ -222,6 +282,7 @@ Loaded Load(const std::filesystem::path& file, uint32_t item_count, Shelf& shelf
       shelf = std::move(*read);
       return Loaded::kFromBackup;
     }
+    if (Ours(text)) return Loaded::kOtherList;
   }
   return found == Found::kMissing && before == Found::kMissing ? Loaded::kNew : Loaded::kDamaged;
 }
@@ -230,13 +291,7 @@ bool Save(const std::filesystem::path& file, const Shelf& shelf, uint32_t item_c
   std::error_code ec;
   std::filesystem::create_directories(file.parent_path(), ec);
   const std::filesystem::path fresh = With(file, ".tmp");
-  {
-    std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
-    const std::string text = ToText(shelf, item_count);
-    out.write(text.data(), std::streamsize(text.size()));
-    out.close();
-    if (out.fail()) return false;
-  }
+  if (!WriteThrough(fresh, ToText(shelf, item_count))) return false;
   // The old version moves away first, so one of the two is always whole. Without an old one there is nothing to keep.
   std::error_code kept;
   if (std::filesystem::exists(file, ec)) std::filesystem::rename(file, With(file, ".bak"), kept);
@@ -248,13 +303,19 @@ bool Save(const std::filesystem::path& file, const Shelf& shelf, uint32_t item_c
   return false;
 }
 
-void SetAside(const std::filesystem::path& file) {
+bool CanWrite(const std::filesystem::path& file) {
+  // A write-protected file could still be moved to .bak once, but the .bak could not be replaced the next time.
+  if (!MayChange(file) || !MayChange(With(file, ".bak"))) return false;
   std::error_code ec;
-  // The newer of the two last, so that it is the one that stays.
-  for (const char* ending : {".bak", ""}) {
-    const std::filesystem::path from = With(file, ending);
-    if (std::filesystem::exists(from, ec)) std::filesystem::rename(from, With(file, ".old"), ec);
-  }
+  std::filesystem::create_directories(file.parent_path(), ec);
+  const std::filesystem::path fresh = With(file, ".tmp");
+  if (!WriteThrough(fresh, kHeader)) return false;
+  return std::filesystem::remove(fresh, ec);
+}
+
+bool SetAside(const std::filesystem::path& file) {
+  // The newer of the two first, so that it gets the lower number.
+  return MoveAside(file, file, ".old") && MoveAside(With(file, ".bak"), file, ".old");
 }
 
 }  // namespace superchargersrecomp::packs

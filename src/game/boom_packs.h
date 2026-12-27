@@ -62,7 +62,9 @@ struct Shelf {
   bool operator==(const Shelf&) const = default;
 };
 
-// The cards of one pack, the rarest last. Changes only shelf.waits. Empty when nothing fits.
+// The cards of one pack, the rarest last. Changes only shelf.waits. Empty when nothing fits. The packs' own text promises vehicle
+// parts ("Guarantees: 3 Rare Parts") while the data only has rarities, which boosts have too: so a guaranteed card is a part wherever
+// the pack may hold parts and there is one of that rarity.
 std::vector<Card> Draw(const Pack& pack, const std::vector<Product>& products, const std::vector<Period>& periods, Shelf& shelf,
                        std::mt19937& random);
 
@@ -71,14 +73,19 @@ std::vector<Card> Draw(const Pack& pack, const std::vector<Product>& products, c
 std::string ToText(const Shelf& shelf, uint32_t item_count);
 std::optional<Shelf> FromText(std::string_view text, uint32_t item_count);
 
-enum class Loaded { kRead, kFromBackup, kNew, kDamaged, kUnreadable };
+enum class Loaded { kRead, kFromBackup, kNew, kDamaged, kUnreadable, kOtherList };
 
 // Reads `file`, or the version before it (<file>.bak) when it is missing or damaged. A file nobody can read as ours is moved to
-// <file>.damaged, never overwritten. kUnreadable: it is there but can't be opened now; the caller must not write then.
+// <file>.damaged (.damaged.2 and so on when there is one already), never overwritten. The caller must not write after these two:
+//   kUnreadable: it is there but can't be opened now.
+//   kOtherList: it is whole, but of a game with another number of items or of another version of this file. It stays as it is.
 Loaded Load(const std::filesystem::path& file, uint32_t item_count, Shelf& shelf);
-// Writes <file>.tmp, keeps the old one as <file>.bak and moves the new one there. False when it did not get there.
+// Writes <file>.tmp through to the disk, keeps the old one as <file>.bak and moves the new one there. False when it did not get there.
 bool Save(const std::filesystem::path& file, const Shelf& shelf, uint32_t item_count);
-// For a new game in a slot whose old game was deleted: the old parts go to <file>.old.
-void SetAside(const std::filesystem::path& file);
+// Would Save get there? False for a write-protected file or folder and a full disk. Changes nothing (it writes <file>.tmp and removes it).
+bool CanWrite(const std::filesystem::path& file);
+// For a new game in a slot whose old game was deleted: the old parts go to <file>.old (.old.2 and so on when there is one already).
+// False when one of them could not be moved: it still belongs to the old game then.
+bool SetAside(const std::filesystem::path& file);
 
 }  // namespace superchargersrecomp::packs
