@@ -15,6 +15,9 @@ namespace superchargersrecomp {
 // Soul Gem run, Core of Light #71).
 void InstallWhere(const std::filesystem::path& user_data_root);
 
+// The folder InstallWhere was given: the saves, and our own files beside them.
+const std::filesystem::path& UserDataRoot();
+
 // This game's Skylander of the Soul Gem at `place` of the game's own list of Soul Gems
 // (81 to 100, without Bowser's and Donkey Kong's), "" for any other place.
 std::string SoulGemAt(size_t place);
