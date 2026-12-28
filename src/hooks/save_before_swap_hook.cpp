@@ -13,7 +13,7 @@
 //
 // Read in the recompiled code and the class's field table on 2026-12-26. Safe: the update reads these very fields of the same
 // object right after. _forceInstantNextWrite is only read by the decision and cleared with the write or when the figure goes.
-// _isWriting only stands until the tag's state machine (sub_82DCFC00) has begun the write; from then until the last block is
+// _isWriting only stands until the tag's state machine has begun the write; from then until the last block is
 // on the figure and read back the tag waits (_state 1) to go idle (_nextState 18). Both together leave no gap, so the menu can
 // take the figure off with that word (2026-12-28). The last read of a figure that just went on looks the same: a moment longer.
 // A blocked tag (_blockWrite) can't be written now, so nobody waits for it.
