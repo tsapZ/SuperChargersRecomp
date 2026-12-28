@@ -29,6 +29,12 @@
 // collected, saved and shown again later is the found one. (A copied pointer lives on: the other tracker stays loaded as
 // long as the game runs, and the game counts its own references when it copies one.)
 //
+// The preview after a buy. When the message has gone, the behaviour's handler sub_830CC320 asks "Would you like to preview
+// <toy>?" for a Soul Gem whose tracker names a film (_movieName, +0xA0) and closes the page for one without. With
+// random gems that question named the gem's own Skylander, who doesn't join (seen in a run, 2026-12-28), so for such a gem,
+// bought or found, RandomGemPreviewHook (config/default.toml) takes the way of a gem without a film. The answer "No"
+// (sub_830C7C98) closes the page with the same call, so nothing is left open.
+//
 // The trackers: CMetaGameFramework at 0x83765F10, +0x20 its CCollectibleTrackerSystem, +0x0C a list per type (12 bytes:
 // count, room, the items' pointers), type 10 the 153 Soul Gems (seen in a running game 2026-11-18, the developer kit's docs),
 // this game's at 81 to 100 (where_hook.cpp SoulGemAt), the older games' around them. Whose an older one is says its toy's
@@ -50,6 +56,7 @@
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/ppc/context.h>
+#include <rex/system/kernel_state.h>
 
 #include "alchemy/iga_archive.h"
 #include "alchemy/igz_file.h"
@@ -179,6 +186,16 @@ uint32_t TrackerNamed(const uint8_t* base, const Trackers& all, const std::strin
   return 0;
 }
 
+// Who joins from the gem of `found` in place of its own Skylander, "" when that one does or nobody. `gem`: whose gem it is.
+std::string OtherJoiner(const uint8_t* base, const Trackers& all, uint32_t found, std::string& gem) {
+  uint32_t place = 0;
+  while (place < all.count && Word(base, all.items + 4 * place) != found) ++place;
+  gem = superchargersrecomp::SoulGemAt(place);
+  if (gem.empty()) return {};
+  std::string joins = skylanders::GemJoiner(gem);
+  return skylanders::portal::run::NameKey(joins) == skylanders::portal::run::NameKey(gem) ? std::string() : joins;
+}
+
 // The tracker of the one who joins from the gem of `found`, 0 to leave the texts as they are. `where`: which texts.
 uint32_t JoinerTracker(const uint8_t* base, uint32_t found, const char* where, std::string& joins) {
   const Trackers all = TrackersOf(base, Word(base, found + Fields().type));
@@ -186,13 +203,10 @@ uint32_t JoinerTracker(const uint8_t* base, uint32_t found, const char* where, s
     REXLOG_WARN("Soul Gem mark: the game's list of Soul Gems isn't as expected, its {} stays", where);
     return 0;
   }
-  uint32_t place = 0;
-  while (place < all.count && Word(base, all.items + 4 * place) != found) ++place;
-  const std::string gem = superchargersrecomp::SoulGemAt(place);
-  if (gem.empty()) return 0;
-  joins = skylanders::GemJoiner(gem);
+  std::string gem;
+  joins = OtherJoiner(base, all, found, gem);
   const std::string key = skylanders::portal::run::NameKey(joins);
-  if (key.empty() || key == skylanders::portal::run::NameKey(gem)) return 0;
+  if (key.empty()) return 0;
   if (const uint32_t tracker = TrackerNamed(base, all, key)) {
     REXLOG_INFO("Soul Gem mark: the {} for {}'s gem shows {}", where, gem, joins);
     return tracker;
@@ -277,6 +291,19 @@ REX_HOOK_RAW(sub_82681C78) {
   if (const uint32_t record = call.r3.u32) {
     skylanders::GemTextureMade(base, record + kRecordFetch, kSide, kSide, std::string(name));
   }
+}
+
+// Before the game asks for the preview of the Soul Gem whose tracker is in r30; true leaves the question out.
+bool RandomGemPreviewHook(PPCRegister& r30) {
+  if (!skylanders::run::GemsAreRandom() || !GuestPointer(r30.u32)) return false;
+  const uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  if (Word(base, r30.u32) != kGemTracker) return false;
+  const Trackers all = TrackersOf(base, kGemType);
+  std::string gem;
+  const std::string joins = all.items ? OtherJoiner(base, all, r30.u32, gem) : std::string();
+  if (joins.empty()) return false;
+  REXLOG_INFO("Soul Gem mark: no preview question for {}'s gem, {} joined", gem, joins);
+  return true;
 }
 
 // The game fills the message for a collectible.

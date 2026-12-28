@@ -449,6 +449,18 @@ name = "RelativeCameraGuardHook"
 registers = ["r3"]
 jump_address_on_true = 0x82E02184
 
+# 0x830CC410 is addi r3,r3,160 in sub_830CC320, where CGuiBehaviorMajorCollectible goes on after a Soul Gem's message: r30 is
+# the gem's tracker, and the next instructions ask whether it names a preview film (+0xA0); without one they jump to
+# 0x830CC86C, which closes the page. Found 2026-12-28 from the class's fields _previewString and _previewPrompt.
+# RandomGemPreviewHook (src/hooks/gem_mark_hook.cpp) takes that jump for a gem that brought somebody else than its own
+# Skylander (random Soul Gems). Safe: it is the game's own way for a gem without a film, with the same registers (r25, r31),
+# and the answer "No" closes the page with the same call.
+[[midasm_hook]]
+address = 0x830CC410
+name = "RandomGemPreviewHook"
+registers = ["r30"]
+jump_address_on_true = 0x830CC86C
+
 # 0x8305D808 is mr r3,r31 in sub_8305D448, an object's time for this frame: in a pause an object that may move there gets the
 # system's frame time (+0x14 of the clock at [0x83742928]) held between 0.001 s and the longest step (f12, just loaded),
 # every other one 0. The photo mode stops the system's time too, but the least step of 0.001 s kept flames and floating
