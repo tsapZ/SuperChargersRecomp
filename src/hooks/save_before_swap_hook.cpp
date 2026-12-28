@@ -13,6 +13,9 @@
 //
 // Read in the recompiled code and the class's field table on 2026-12-26. Safe: the update reads these very fields of the same
 // object right after. _forceInstantNextWrite is only read by the decision and cleared with the write or when the figure goes.
+// _isWriting only stands until the tag's state machine (sub_82DCFC00) has begun the write; from then until the last block is
+// on the figure and read back the tag waits (_state 1) to go idle (_nextState 18). Both together leave no gap, so the menu can
+// take the figure off with that word (2026-12-28). The last read of a figure that just went on looks the same: a moment longer.
 // A blocked tag (_blockWrite) can't be written now, so nobody waits for it.
 
 #include <cstdint>
@@ -29,6 +32,9 @@ namespace {
 // CPortalTag
 constexpr uint32_t kHeaderReady = 0x08;   // _headerDataReady: it knows the figure that stands there
 constexpr uint32_t kSerial = 0x0C;        // _serialNumber: the first four bytes of the figure, the lowest first
+constexpr uint32_t kState = 0x90;        // _state
+constexpr uint32_t kNextState = 0x94;    // _nextState, after a wait
+constexpr uint32_t kWaits = 1, kIdle = 18;
 constexpr uint32_t kPending = 0x8C9;     // _pendingWrite
 constexpr uint32_t kBlocked = 0x90C;     // _blockWrite
 constexpr uint32_t kWriteAtOnce = 0x90F; // _forceInstantNextWrite
@@ -48,8 +54,29 @@ REX_HOOK_RAW(sub_82DE4500) {
   if (tag[kHeaderReady]) {
     const bool pending = tag[kPending] && !tag[kBlocked];
     const uint32_t serial = rex::memory::load_and_swap<uint32_t>(tag + kSerial);
-    const bool now = skylanders::portal::GameFigureSaves().Report(serial, pending || tag[Writing()]);
+    const bool writes = tag[Writing()] || (rex::memory::load_and_swap<uint32_t>(tag + kState) == kWaits &&
+                                          rex::memory::load_and_swap<uint32_t>(tag + kNextState) == kIdle);
+    const bool now = skylanders::portal::GameFigureSaves().Report(serial, pending || writes, true);
     if (now && pending) tag[kWriteAtOnce] = 1;
   }
   __imp__sub_82DE4500(ctx, base);
+}
+
+// The game's portal library leaves 200 ms between two commands to an Xbox 360 portal (+36, on while the byte +40 is set), so
+// each block of a save, written and read back, takes half a second and a whole save over five (2026-12-28). The software portal
+// answers at once and needs no pause. sub_831204A8 asks for the next command (r3: the portal); while the menu waits for a figure
+// to be written, it does so without the pause, as the library itself does for other portals. Only then: everything else keeps
+// its timing, and the menu never waits for a toy on a real portal. The library's own order of write, read back and compare stays.
+extern "C" void __imp__sub_831204A8(PPCContext& __restrict ctx, uint8_t* base);
+
+REX_HOOK_RAW(sub_831204A8) {
+  uint8_t* const paced = base + ctx.r3.u32 + 40;
+  const uint8_t before = *paced;
+  if (!before || !skylanders::portal::GameFigureSaves().AnyAsked()) {
+    __imp__sub_831204A8(ctx, base);
+    return;
+  }
+  *paced = 0;
+  __imp__sub_831204A8(ctx, base);
+  *paced = before;
 }
