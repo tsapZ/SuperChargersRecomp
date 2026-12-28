@@ -86,6 +86,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/shop_box_hook.cpp
     src/hooks/skip_talks_hook.cpp
     src/hooks/stuck_falling_hook.cpp
+    src/hooks/physics_rest_hook.cpp
     src/hooks/tick_rest_hook.cpp
     src/hooks/out_of_memory_hook.cpp
     src/hooks/ultrawide_hook.cpp
