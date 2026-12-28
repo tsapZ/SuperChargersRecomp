@@ -452,7 +452,7 @@ jump_address_on_true = 0x82E02184
 # 0x830CC410 is addi r3,r3,160 in sub_830CC320, where CGuiBehaviorMajorCollectible goes on after a Soul Gem's message: r30 is
 # the gem's tracker, and the next instructions ask whether it names a preview film (+0xA0); without one they jump to
 # 0x830CC86C, which closes the page. Found 2026-12-28 from the class's fields _previewString and _previewPrompt.
-# RandomGemPreviewHook (src/hooks/gem_mark_hook.cpp) takes that jump for a bought gem that brought somebody else than its own
+# RandomGemPreviewHook (src/hooks/gem_mark_hook.cpp) takes that jump for a gem that brought somebody else than its own
 # Skylander (random Soul Gems). Safe: it is the game's own way for a gem without a film, with the same registers (r25, r31),
 # and the answer "No" closes the page with the same call.
 [[midasm_hook]]

@@ -30,11 +30,10 @@
 // long as the game runs, and the game counts its own references when it copies one.)
 //
 // The preview after a buy. When the message has gone, the behaviour's handler sub_830CC320 asks "Would you like to preview
-// <toy>?" for a Soul Gem whose tracker names a film (_movieName, +0xA0) and closes the page for one without. After buying a
-// random gem at the Academy's stand that question named the gem's own Skylander, who doesn't join (seen in a run, 2026-12-28).
-// The stand's answer sub_8303F358 marks what it sold in the tracker itself (_openedFromShop, +0x48), so for such a gem
-// RandomGemPreviewHook (config/default.toml) takes the way of a gem without a film. The answer "No" (sub_830C7C98) closes the
-// page with the same call, so nothing is left open. A gem found in a level still asks.
+// <toy>?" for a Soul Gem whose tracker names a film (_movieName, +0xA0) and closes the page for one without. With
+// random gems that question named the gem's own Skylander, who doesn't join (seen in a run, 2026-12-28), so for such a gem,
+// bought or found, RandomGemPreviewHook (config/default.toml) takes the way of a gem without a film. The answer "No"
+// (sub_830C7C98) closes the page with the same call, so nothing is left open.
 //
 // The trackers: CMetaGameFramework at 0x83765F10, +0x20 its CCollectibleTrackerSystem, +0x0C a list per type (12 bytes:
 // count, room, the items' pointers), type 10 the 153 Soul Gems (seen in a running game 2026-11-18, the developer kit's docs),
@@ -103,19 +102,18 @@ constexpr uint32_t kFramework = 0x83765F10;   // the pointer to the CMetaGameFra
 constexpr uint32_t kMessageTracker = 0x64;    // in the message's data
 constexpr uint32_t kUnresolved = 0x03000000;  // a handle that has no object at +0x14 (yet)
 
-// The tracker's fields: its type, whether a shop stand sold it, its toy's data, and all the message shows. The title update's exe has them 8 bytes
+// The tracker's fields: its type, its toy's data, and all the message shows. The title update's exe has them 8 bytes
 // further on (sub_830C1518 beside the update's 831197C0, 2026-12-24: the same 1046 lines but for these offsets), and the
 // address map moves addresses only, so they are picked per build as in magic_moment_watch.cpp.
 struct TrackerFields {
   uint32_t type;
-  uint32_t from_shop;
   uint32_t toy;
   std::array<uint32_t, 5> shown;
 };
 const TrackerFields& Fields() {
   static const TrackerFields fields = skylanders::xex::OwnTitleUpdate(SKYLANDERS_XEX_SHA256).empty()
-                                          ? TrackerFields{0x08, 0x48, 0x9C, {0x78, 0x7C, 0x80, 0x84, 0x9C}}
-                                          : TrackerFields{0x08, 0x50, 0xA4, {0x80, 0x84, 0x88, 0x8C, 0xA4}};
+                                          ? TrackerFields{0x08, 0x9C, {0x78, 0x7C, 0x80, 0x84, 0x9C}}
+                                          : TrackerFields{0x08, 0xA4, {0x80, 0x84, 0x88, 0x8C, 0xA4}};
   return fields;
 }
 
@@ -299,12 +297,12 @@ REX_HOOK_RAW(sub_82681C78) {
 bool RandomGemPreviewHook(PPCRegister& r30) {
   if (!skylanders::run::GemsAreRandom() || !GuestPointer(r30.u32)) return false;
   const uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
-  if (Word(base, r30.u32) != kGemTracker || !base[r30.u32 + Fields().from_shop]) return false;
+  if (Word(base, r30.u32) != kGemTracker) return false;
   const Trackers all = TrackersOf(base, kGemType);
   std::string gem;
   const std::string joins = all.items ? OtherJoiner(base, all, r30.u32, gem) : std::string();
   if (joins.empty()) return false;
-  REXLOG_INFO("Soul Gem mark: no preview question for {}'s bought gem, {} joined", gem, joins);
+  REXLOG_INFO("Soul Gem mark: no preview question for {}'s gem, {} joined", gem, joins);
   return true;
 }
 
