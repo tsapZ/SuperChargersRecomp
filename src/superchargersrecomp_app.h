@@ -215,6 +215,9 @@ class SuperchargersrecompApp : public rex::ReXApp {
     }
     // The games whose figures this one reads (later games' figures it doesn't know).
     SetDefault("portal_menu_games", "Spyro's Adventure;Giants;Swap Force;Trap Team;SuperChargers");
+    // Trap Team's traps do nothing here: picked in the menu (Trap Team > Traps) one took the Skylander off and the game asked for one
+    // (2026-12-28, seen in Imaginators). One on the real portal still stays beside the Skylander (StandsBeside).
+    SetDefault("portal_menu_hidden_categories", "Traps");
     // For the launcher (Core of Light): the settings menu's pages with their values as a file,
     // then quit, before a window opens (--settings_schema, settings_schema.h).
     skylanders::WriteSettingsSchemaIfRequested(
