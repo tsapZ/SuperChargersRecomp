@@ -438,8 +438,8 @@ name = "BehaviorModelGuardHook"
 registers = ["r30"]
 jump_address_on_true = 0x828B5990
 
-# 0x82E02174 is lfs f0,56(r3) in sub_82E01FF0, a CRelativeCamera's update: r3 is the current camera from sub_82DF9528,
-# which is 0 when a level is left in the vehicle camera's first moment. Found in two test runs (read of guest 0x38, r12 =
+# 0x82E02174 is lfs f0,56(r3) in sub_82E01FF0, a CRelativeCamera's update: r3 is the level's CZoneInfo from sub_82DF9528,
+# which is 0 after a level change that didn't begin. Found in three test runs (read of guest 0x38, r12 =
 # 0x82E02174, right after the level change was asked for). src/hooks/relative_camera_guard_hook.cpp then jumps over the
 # two loads from it and their stores. Safe: the state they go into (r31, the camera's own, +48 in it) keeps the values of
 # the frame before, and it only acts where the game would read address 0x38.

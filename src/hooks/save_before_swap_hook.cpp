@@ -39,6 +39,7 @@ constexpr uint32_t kReadAgain = 2, kResetOwner = 15;  // after a reset or a reco
 constexpr uint32_t kPending = 0x8C9;     // _pendingWrite
 constexpr uint32_t kBlocked = 0x90C;     // _blockWrite
 constexpr uint32_t kWriteAtOnce = 0x90F; // _forceInstantNextWrite
+constexpr uint32_t kWriteOnIdle = 0x911; // _forceWriteOnIdle in the title update's exe; the disc's has _isWriting here
 // _isWriting: one byte further on in the title update's exe, whose class has a _forceWriteOnIdle before it (both builds'
 // tag updates compared 2026-12-26). The address map moves addresses, never offsets.
 uint32_t Writing() {
@@ -58,10 +59,12 @@ REX_HOOK_RAW(sub_82DE4500) {
   // starts it clears _headerDataReady (a recovery's too), so these states are looked at without that flag: only a reset or a
   // recovery sets them, and the serial number is still that figure's.
   const bool resets = state == kResetOwner || (state == kWaits && (next == kResetOwner || next == kReadAgain));
+  // A write asked for while the last one still goes on (gearbits spent twice) waits in _forceWriteOnIdle, not in _pendingWrite: the
+  // tag's update begins it in the first idle frame, after this hook. Without it that frame would say that nothing is left.
   if (tag[kHeaderReady] || resets) {
     const bool pending = tag[kHeaderReady] && tag[kPending] && !tag[kBlocked];
     const uint32_t serial = rex::memory::load_and_swap<uint32_t>(tag + kSerial);
-    const bool writes = tag[Writing()] || resets || (state == kWaits && next == kIdle);
+    const bool writes = tag[Writing()] || tag[kWriteOnIdle] || resets || (state == kWaits && next == kIdle);
     const bool now = skylanders::portal::GameFigureSaves().Report(serial, pending || writes, true);
     if (now && pending) tag[kWriteAtOnce] = 1;
   }
