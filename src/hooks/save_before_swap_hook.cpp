@@ -52,14 +52,16 @@ extern "C" void __imp__sub_82DE4500(PPCContext& __restrict ctx, uint8_t* base);
 
 REX_HOOK_RAW(sub_82DE4500) {
   uint8_t* const tag = base + ctx.r3.u32;
-  if (tag[kHeaderReady]) {
-    const bool pending = tag[kPending] && !tag[kBlocked];
+  const uint32_t state = rex::memory::load_and_swap<uint32_t>(tag + kState);
+  const uint32_t next = rex::memory::load_and_swap<uint32_t>(tag + kNextState);
+  // Not only a save goes on after _isWriting: a reset writes its blocks, then the owner's, and reads all again. The step that
+  // starts it clears _headerDataReady (a recovery's too), so these states are looked at without that flag: only a reset or a
+  // recovery sets them, and the serial number is still that figure's.
+  const bool resets = state == kResetOwner || (state == kWaits && (next == kResetOwner || next == kReadAgain));
+  if (tag[kHeaderReady] || resets) {
+    const bool pending = tag[kHeaderReady] && tag[kPending] && !tag[kBlocked];
     const uint32_t serial = rex::memory::load_and_swap<uint32_t>(tag + kSerial);
-    // Not only a save goes on after _isWriting: a reset writes its blocks, then the owner's, and reads all again.
-    const uint32_t state = rex::memory::load_and_swap<uint32_t>(tag + kState);
-    const uint32_t next = rex::memory::load_and_swap<uint32_t>(tag + kNextState);
-    const bool writes = tag[Writing()] || state == kResetOwner ||
-                        (state == kWaits && (next == kIdle || next == kResetOwner || next == kReadAgain));
+    const bool writes = tag[Writing()] || resets || (state == kWaits && next == kIdle);
     const bool now = skylanders::portal::GameFigureSaves().Report(serial, pending || writes, true);
     if (now && pending) tag[kWriteAtOnce] = 1;
   }
