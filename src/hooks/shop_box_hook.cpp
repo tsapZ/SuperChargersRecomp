@@ -22,8 +22,10 @@
 // The other stands sell the game's own Soul Gems, and with random ones (run_gem_random) somebody else joins. The window gets
 // the stand's tracker (reward +0x18, a handle) and shows its names and texts, so from the window's opening until its answer the
 // tracker's seven shown fields are the joiner's (GemJoinerTracker) and then its own again, before the game sells it: what is
-// bought and saved stays the gem on the stand. Which code writes the window's texts wasn't found; that it reads these fields is a
-// guess until a run has shown it.
+// bought and saved stays the gem on the stand. The window's script (UI_ShopPopUp_2015, read 2026-12-28) asks the event's tracker for
+// its name and its description once, when the event of the opening comes, and that event is sent right after sub_82EA29F0 made it.
+// A tracker answers such questions with its title and description (vtable +0x64 and +0x68, the fields +0x94 and +0x98), two of the
+// seven. No run has shown the window yet.
 //
 // Not with the title update's own exe: its trackers have other offsets. The page (portal_rex/run_shop.h) stays there.
 
