@@ -28,13 +28,12 @@ run in Swedish with a save copy reached the ship at 60 FPS, Hugo's lines in Swed
 
 Its code pin differs from the En/De and Es/It one: the same functions at the same addresses, but its code points
 at read-only data that sits elsewhere (the CRT start-up's `_FPinit` pointer at `0x82281330` on En/De is text on
-Fr/Nl). So the downloads, recompiled from the En/De / Es/It code, crashed at start with it (Core of Light #135, and
-#118 with the Scandinavian disc, which has the Fr/Nl pin). Since skylanders-portal's fix/own-code-pin a build runs
-only discs with the code it was recompiled from (`code=<pin>` of its own `rom/default.xex`) and refuses the others
-with a message. A port built from source with the Fr/Nl disc runs it (as below); its list keeps the Fr/Nl hash and
-pin for that.
+Fr/Nl). So the first downloads, recompiled from the En/De / Es/It code only, crashed at start with it (Core of Light
+#135, and #118 with the Scandinavian disc, which has the Fr/Nl pin). That is why there are two exes now: each runs
+only discs with the code it was recompiled from (`code=<pin>` of its own `rom/default.xex`) and hands the others
+over. A port built from source with the Fr/Nl disc runs it as well (below).
 
-## Why all three run
+## Why the addresses are the same on all of them
 
 The En/De and Es/It discs carry the same build (changelist 2785777 in `version.xml`, the same size
 of `default.xex`). Their executables were compared instruction by instruction (codegen's
