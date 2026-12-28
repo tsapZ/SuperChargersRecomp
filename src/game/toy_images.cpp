@@ -91,6 +91,7 @@
 #include "portal/centred_picture.h"
 #include "portal/figure_catalog.h"
 #include "portal/soul_gem_frame.h"
+#include "portal/texts.h"
 #include "portal_rex/menu_draw.h"
 #include "portal_rex/portal_menu.h"
 
@@ -592,12 +593,13 @@ std::optional<skylanders::FigureTrait> Terrain(uint16_t id) {
     if (it == g_toys.end()) return std::nullopt;
     terrain = it->second.terrain;
   }
+  using skylanders::texts::Pick;
   const bool german = skylanders::menu_draw::GermanText();
   skylanders::FigureTrait trait;
   switch (terrain) {
-    case 1: trait = {"vehicle:land", german ? "Landfahrzeug" : "Land Vehicle"}; break;
-    case 2: trait = {"vehicle:sky", german ? "Himmelsfahrzeug" : "Sky Vehicle"}; break;
-    case 3: trait = {"vehicle:sea", german ? "Seefahrzeug" : "Sea Vehicle"}; break;
+    case 1: trait = {"vehicle:land", Pick(german, "Land Vehicle", "Landfahrzeug")}; break;
+    case 2: trait = {"vehicle:sky", Pick(german, "Sky Vehicle", "Himmelsfahrzeug")}; break;
+    case 3: trait = {"vehicle:sea", Pick(german, "Sea Vehicle", "Seefahrzeug")}; break;
     default: return std::nullopt;
   }
   return trait;
