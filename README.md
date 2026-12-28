@@ -233,9 +233,10 @@ It needs Python 3, and extract-xiso (in `installer/`) for an Xbox 360 .iso or 7-
 
 Open an [issue](https://github.com/tsapZ/SuperChargersRecomp/issues/new/choose) with the **Problem** form:
 what you did and what happened. It helps a lot to attach a report: press **F12** right where it
-happens, then F4 > Game > **Report a problem**. That's one text file on your desktop with the latest
-logs and settings, your Windows user name taken out. If the game doesn't start any more, Core of
-Light makes the same file: its settings (**LB**) > **Updates and help** > **Report a problem**.
+happens, then F4 > Game > **Report a problem**. That's one ZIP on your desktop with the latest logs,
+your settings and pictures of the last 20 seconds; your Windows user name is taken out of the texts. Drag it in as it is.
+If the game doesn't start any more, Core of Light makes a report without pictures, a text file: its
+settings (**LB**) > **Updates and help** > **Report a problem**.
 
 <br>
 
