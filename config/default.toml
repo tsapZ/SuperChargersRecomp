@@ -438,6 +438,17 @@ name = "BehaviorModelGuardHook"
 registers = ["r30"]
 jump_address_on_true = 0x828B5990
 
+# 0x82E02174 is lfs f0,56(r3) in sub_82E01FF0, a CRelativeCamera's update: r3 is the level's CZoneInfo from sub_82DF9528,
+# which is 0 after a level change that didn't begin. Found in three test runs (read of guest 0x38, r12 =
+# 0x82E02174, right after the level change was asked for). src/hooks/relative_camera_guard_hook.cpp then jumps over the
+# two loads from it and their stores. Safe: the state they go into (r31, the camera's own, +48 in it) keeps the values of
+# the frame before, and it only acts where the game would read address 0x38.
+[[midasm_hook]]
+address = 0x82E02174
+name = "RelativeCameraGuardHook"
+registers = ["r3"]
+jump_address_on_true = 0x82E02184
+
 # 0x8305D808 is mr r3,r31 in sub_8305D448, an object's time for this frame: in a pause an object that may move there gets the
 # system's frame time (+0x14 of the clock at [0x83742928]) held between 0.001 s and the longest step (f12, just loaded),
 # every other one 0. The photo mode stops the system's time too, but the least step of 0.001 s kept flames and floating

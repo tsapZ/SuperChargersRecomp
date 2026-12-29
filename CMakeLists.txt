@@ -75,6 +75,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/god_mode_hook.cpp
     src/hooks/attribute_cheats_hook.cpp
     src/hooks/behavior_model_guard_hook.cpp
+    src/hooks/relative_camera_guard_hook.cpp
     src/hooks/old_actor_hook.cpp
     src/hooks/photo_marks_hook.cpp
     src/hooks/photo_mode_hook.cpp
@@ -86,6 +87,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/shop_box_hook.cpp
     src/hooks/skip_talks_hook.cpp
     src/hooks/stuck_falling_hook.cpp
+    src/hooks/physics_rest_hook.cpp
     src/hooks/tick_rest_hook.cpp
     src/hooks/out_of_memory_hook.cpp
     src/hooks/ultrawide_hook.cpp
