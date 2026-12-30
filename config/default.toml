@@ -500,3 +500,12 @@ registers = ["f12"]
 address = 0x83517508
 name = "PhysicsSpringHook"
 registers = ["r11"]
+
+# 0x8352D0F8 is lvx128 v32,r31,r9 in sub_8352C550, the solver, at the start of its case for such an entry (kind 19, only stiff springs):
+# v10 has just got the look ahead from 692(r1), one round's time, with which the case works out where both points will be. That is
+# the spring's damping, and it shrank with the frame. PhysicsSpringLookAheadHook makes it the console's too. Safe: v10 is
+# loaded for this case alone and used in it only for the look ahead; the bodies themselves are moved elsewhere.
+[[midasm_hook]]
+address = 0x8352D0F8
+name = "PhysicsSpringLookAheadHook"
+registers = ["v10"]
