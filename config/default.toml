@@ -449,6 +449,17 @@ name = "RelativeCameraGuardHook"
 registers = ["r3"]
 jump_address_on_true = 0x82E02184
 
+# 0x83030AC8 is lwz r10,88(r3) in sub_83030A50, a CCharacterProgressionComponent's factor: r3 is again the level's
+# CZoneInfo from sub_82DF9528, +88 the level the zone is made for; a character below it gets a little more per missing
+# level. Found in a test run on 2026-12-30 (read of guest 0x58, 4 s after a level change was asked for).
+# ProgressionZoneGuardHook (src/hooks/relative_camera_guard_hook.cpp) then jumps to 0x83030AF4. Safe: it is the game's
+# own way for a character that isn't below the zone's level, with the same registers (f30, f31, r31).
+[[midasm_hook]]
+address = 0x83030AC8
+name = "ProgressionZoneGuardHook"
+registers = ["r3"]
+jump_address_on_true = 0x83030AF4
+
 # 0x830CC410 is addi r3,r3,160 in sub_830CC320, where CGuiBehaviorMajorCollectible goes on after a Soul Gem's message: r30 is
 # the gem's tracker, and the next instructions ask whether it names a preview film (+0xA0); without one they jump to
 # 0x830CC86C, which closes the page. Found 2026-12-28 from the class's fields _previewString and _previewPrompt.
