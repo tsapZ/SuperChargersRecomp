@@ -449,6 +449,17 @@ name = "RelativeCameraGuardHook"
 registers = ["r3"]
 jump_address_on_true = 0x82E02184
 
+# 0x83030AC8 is lwz r10,88(r3) in sub_83030A50, a CCharacterProgressionComponent's factor: r3 is again the level's
+# CZoneInfo from sub_82DF9528, +88 the level the zone is made for; a character below it gets a little more per missing
+# level. Found in a test run on 2026-12-30 (read of guest 0x58, 4 s after a level change was asked for).
+# ProgressionZoneGuardHook (src/hooks/relative_camera_guard_hook.cpp) then jumps to 0x83030AF4. Safe: it is the game's
+# own way for a character that isn't below the zone's level, with the same registers (f30, f31, r31).
+[[midasm_hook]]
+address = 0x83030AC8
+name = "ProgressionZoneGuardHook"
+registers = ["r3"]
+jump_address_on_true = 0x83030AF4
+
 # 0x830CC410 is addi r3,r3,160 in sub_830CC320, where CGuiBehaviorMajorCollectible goes on after a Soul Gem's message: r30 is
 # the gem's tracker, and the next instructions ask whether it names a preview film (+0xA0); without one they jump to
 # 0x830CC86C, which closes the page. Found 2026-12-28 from the class's fields _previewString and _previewPrompt.
@@ -478,3 +489,23 @@ registers = ["f12"]
 # Found 2026-12-26 from the class igVfxSpawnedEffect: its callers walk the manager's list of running effects. Safe: the bit
 # is only read in there and put back right after the call, so nothing of the game stays changed when the mode closes or
 # the level goes. The list of files is the igObjectStreamManager's at [0x837E83D4], only read, once when the mode opens.
+
+# 0x83517508 is stb r8,3(r11) in sub_83515CF8, where Havok's solver turns the constraints into its own list, in the case of a
+# stiff spring (kind 6, the solver's entry in r11 is kind 19): the entry has just got all its numbers. +0x0C is the pull, 0.6 of the
+# missing length times 4 rounds times the steps a second, so it grew with the frame rate and shut the swinging doors of
+# BattleBrawl Island too hard (SuperChargersRecomp #31; found 2026-12-30 with a read watch on the door's spring).
+# PhysicsSpringHook (src/hooks/physics_spring_hook.cpp) makes it the console's at 30 FPS. Safe: only this one number of the entry
+# made a moment ago for this step changes, it only gets smaller, and at 30 FPS and below nothing does.
+[[midasm_hook]]
+address = 0x83517508
+name = "PhysicsSpringHook"
+registers = ["r11"]
+
+# 0x8352D0F8 is lvx128 v32,r31,r9 in sub_8352C550, the solver, at the start of its case for such an entry (kind 19, only stiff springs):
+# v10 has just got the look ahead from 692(r1), one round's time, with which the case works out where both points will be. That is
+# the spring's damping, and it shrank with the frame. PhysicsSpringLookAheadHook makes it the console's too. Safe: v10 is
+# loaded for this case alone and used in it only for the look ahead; the bodies themselves are moved elsewhere.
+[[midasm_hook]]
+address = 0x8352D0F8
+name = "PhysicsSpringLookAheadHook"
+registers = ["v10"]

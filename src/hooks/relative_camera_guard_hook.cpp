@@ -9,3 +9,7 @@
 
 // Before 0x82E02174 (lfs f0,56(r3)); true jumps over both.
 bool RelativeCameraGuardHook(PPCRegister& r3) { return r3.u32 == 0; }
+
+// The same missing zone in sub_83030A50 (CCharacterProgressionComponent), before 0x83030AC8 (lwz r10,88(r3)); true goes on
+// as for a character that isn't below the zone's level: no bonus.
+bool ProgressionZoneGuardHook(PPCRegister& r3) { return r3.u32 == 0; }
