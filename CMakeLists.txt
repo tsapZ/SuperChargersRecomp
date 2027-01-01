@@ -92,6 +92,7 @@ set(SUPERCHARGERSRECOMP_SOURCES
     src/hooks/tick_rest_hook.cpp
     src/hooks/out_of_memory_hook.cpp
     src/hooks/ultrawide_hook.cpp
+    src/hooks/free_camera_hook.cpp
     src/hooks/where_hook.cpp
     src/hooks/player_place_hook.cpp
     src/hooks/slot_size_hook.cpp

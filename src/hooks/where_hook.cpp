@@ -30,9 +30,11 @@
 #include <rex/ppc/context.h>
 
 #include "dev/where.h"
+#include "hooks/free_camera_hook.h"
 #include "hooks/seller_hook.h"
 #include "hooks/gem_mark_hook.h"
 #include "hooks/shop_box_hook.h"
+#include "portal_rex/free_camera.h"
 #include "portal_rex/player_places.h"
 #include "portal/vv_save.h"
 #include "portal_rex/portal_menu.h"
@@ -234,6 +236,12 @@ REX_HOOK_RAW(sub_82F949B8) {
     if (superchargersrecomp::SellerWanted() || seller) {
       seller = superchargersrecomp::SellerWanted();
       superchargersrecomp::SellerFrame(skylanders::dev::ArchiveLevel(), PlayerOf(base, entity));
+    }
+    // Driving, the vehicle is at the entity's +408 and its +200 is 1 (both 0 on foot, also in jumps and
+    // attacks; seen in the opening's tunnels, where the entity has no parent): the game's camera then.
+    const bool aboard = Load32(base, entity + 8) || Load32(base, entity + 408) || Load32(base, entity + 200);
+    if (skylanders::free_camera::Wanted() && !aboard && PlayerOf(base, entity) == 0) {
+      superchargersrecomp::NoteCameraPlayer(x, y, LoadFloat(base, entity + 24));
     }
     if (skylanders::PlayerPlacesWanted()) {
       const uint32_t player = PlayerOf(base, entity);
